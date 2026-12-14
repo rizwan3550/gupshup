@@ -124,7 +124,7 @@ export default function ChatThread({
     const channel = supabase
       .channel(`chat-thread:${groupId}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
-        () => { loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }) })
+        (payload) => { console.log('[chat realtime] INSERT received', payload); loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }) })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
         (payload) => {
           const row = payload.new as { id: string; body: string; deleted_at: string | null }
