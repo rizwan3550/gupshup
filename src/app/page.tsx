@@ -1,0 +1,64 @@
+'use client'
+import Link from 'next/link'
+import { MessageCircle, Users, LogIn } from 'lucide-react'
+import { useMyIdentity } from '@/hooks/useMyIdentity'
+import { LoadingDots } from '@/components/LoadingDots'
+
+const PORTAL_LOGIN_URL = 'https://www.dhabpari.com/portal/login'
+
+export default function HomePage() {
+  const { loading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
+
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
+  }
+
+  if (!loggedIn) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center gap-4">
+        <h1 className="text-2xl font-bold text-gs-primary-dark">GupShup</h1>
+        <p className="text-slate-500 max-w-xs">Log in to the Dhab Pari portal first, then come back here — you'll already be signed in.</p>
+        <a href={PORTAL_LOGIN_URL} className="flex items-center gap-2 bg-gs-primary text-white px-5 py-2.5 rounded-xl font-semibold">
+          <LogIn size={16} /> Go to portal login
+        </a>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen max-w-md mx-auto px-5 py-10">
+      <h1 className="text-2xl font-bold text-gs-primary-dark mb-1">GupShup</h1>
+      <p className="text-slate-500 text-[14px] mb-8">Dhab Pari community chat</p>
+
+      <div className="flex flex-col gap-3">
+        {portalUserId && (
+          <Link href="/chats/village" className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl p-4 hover:border-gs-primary transition-all">
+            <div className="w-11 h-11 rounded-full bg-gs-primary/10 flex items-center justify-center shrink-0">
+              <MessageCircle size={20} className="text-gs-primary" />
+            </div>
+            <div>
+              <p className="font-semibold text-slate-800">Village Chat</p>
+              <p className="text-[13px] text-slate-500">Everyone in the village</p>
+            </div>
+          </Link>
+        )}
+
+        {committeeAdminId && (
+          <Link href="/chats/committee" className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl p-4 hover:border-gs-primary transition-all">
+            <div className="w-11 h-11 rounded-full bg-gs-primary/10 flex items-center justify-center shrink-0">
+              <Users size={20} className="text-gs-primary" />
+            </div>
+            <div>
+              <p className="font-semibold text-slate-800">Committee Chat</p>
+              <p className="text-[13px] text-slate-500">Committee members only</p>
+            </div>
+          </Link>
+        )}
+
+        {!portalUserId && !committeeAdminId && (
+          <p className="text-slate-500 text-[14px] text-center py-10">No chats available for this account yet.</p>
+        )}
+      </div>
+    </div>
+  )
+}

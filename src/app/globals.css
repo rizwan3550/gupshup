@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+@theme {
+  --color-gs-primary: #0f9d8f;
+  --color-gs-primary-dark: #0b7d72;
+  --color-gs-bg: #f4f7f6;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-gs-bg);
+  color: #1c1b1b;
+}
+
+.input-field {
+  @apply w-full px-4 py-3 bg-white border-2 border-[#d6dedb] rounded-lg transition-all text-[16px] text-[#1c1b1b];
+}
+.input-field:focus {
+  @apply outline-none;
+  border-color: var(--color-gs-primary);
+}

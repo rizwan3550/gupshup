@@ -1,0 +1,26 @@
+import type { Metadata, Viewport } from "next";
+import { Toaster } from "sonner";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "GupShup",
+  description: "Village and committee chat for Dhab Pari",
+  manifest: "/manifest.json",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0f9d8f",
+  width: "device-width",
+  initialScale: 1,
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body className="antialiased min-h-screen">
+        {children}
+        <Toaster position="top-center" richColors />
+      </body>
+    </html>
+  );
+}
