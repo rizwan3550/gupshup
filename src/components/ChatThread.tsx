@@ -132,7 +132,7 @@ export default function ChatThread({
         })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_reactions' }, () => { loadMessages() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_read_marks', filter: `thread_ref_id=eq.${groupId}` }, () => { loadMessages() })
-      .subscribe()
+      .subscribe((status, err) => { console.log('[chat realtime]', status, err) })
     return () => { supabase.removeChannel(channel) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId])
