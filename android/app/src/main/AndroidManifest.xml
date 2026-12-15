@@ -47,9 +47,13 @@
          these since it has no in-app recording/capture. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Contact discovery (@capacitor-community/contacts), read only,
-         never write; the plugin's own manifest declares no permissions
-         itself, so this is required here for its runtime permission
-         request to have anything to grant. -->
+    <!-- Contact discovery (@capacitor-community/contacts). Code here only
+         ever calls the read methods, but the plugin bundles both
+         permission strings under a single "contacts" alias on its native
+         side (ContactsPlugin.java's @CapacitorPlugin annotation), and Capacitor
+         refuses to request that alias at all unless every permission tied
+         to it is declared here, WRITE_CONTACTS included, even though
+         createContact()/deleteContact() are never called. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
 </manifest>
