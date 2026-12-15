@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { MessageCircle, MessageSquareText, Users, LogIn, Contact } from 'lucide-react'
+import { MessageCircle, MessageSquareText, Users, UsersRound, LogIn, Contact } from 'lucide-react'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { DownloadAppBanner } from '@/components/DownloadAppBanner'
@@ -54,6 +54,18 @@ export default function HomePage() {
             <div>
               <p className="font-semibold text-slate-800">Contacts</p>
               <p className="text-[13px] text-slate-500">See who from your phone is on GupShup</p>
+            </div>
+          </Link>
+        )}
+
+        {(portalUserId || committeeAdminId) && (
+          <Link href="/chats/groups" className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl p-4 hover:border-gs-primary transition-all">
+            <div className="w-11 h-11 rounded-full bg-gs-primary/10 flex items-center justify-center shrink-0">
+              <UsersRound size={20} className="text-gs-primary" />
+            </div>
+            <div>
+              <p className="font-semibold text-slate-800">Groups</p>
+              <p className="text-[13px] text-slate-500">Start or join a group with people you choose</p>
             </div>
           </Link>
         )}
