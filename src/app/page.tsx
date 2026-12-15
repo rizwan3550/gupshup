@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { MessageCircle, Users, LogIn } from 'lucide-react'
+import { MessageCircle, MessageSquareText, Users, LogIn } from 'lucide-react'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 
@@ -31,6 +31,18 @@ export default function HomePage() {
       <p className="text-slate-500 text-[14px] mb-8">Dhab Pari community chat</p>
 
       <div className="flex flex-col gap-3">
+        {(portalUserId || committeeAdminId) && (
+          <Link href="/chats/dm" className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl p-4 hover:border-gs-primary transition-all">
+            <div className="w-11 h-11 rounded-full bg-gs-primary/10 flex items-center justify-center shrink-0">
+              <MessageSquareText size={20} className="text-gs-primary" />
+            </div>
+            <div>
+              <p className="font-semibold text-slate-800">Messages</p>
+              <p className="text-[13px] text-slate-500">Direct chats with people in your village</p>
+            </div>
+          </Link>
+        )}
+
         {portalUserId && (
           <Link href="/chats/village" className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl p-4 hover:border-gs-primary transition-all">
             <div className="w-11 h-11 rounded-full bg-gs-primary/10 flex items-center justify-center shrink-0">
