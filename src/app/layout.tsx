@@ -6,6 +6,10 @@ export const metadata: Metadata = {
   title: "GupShup",
   description: "Village and committee chat for Dhab Pari",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/icons/favicon-32.png",
+    apple: "/icons/apple-touch-icon.png",
+  },
 };
 
 export const viewport: Viewport = {
