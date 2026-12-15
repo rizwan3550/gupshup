@@ -6,6 +6,7 @@ import { ArrowLeft, Settings } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
+import { Avatar } from '@/components/Avatar'
 import ChatThread from '@/components/ChatThread'
 
 export default function GroupThreadPage() {
@@ -13,6 +14,9 @@ export default function GroupThreadPage() {
   const { groupId } = useParams<{ groupId: string }>()
   const { loading: userLoading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
   const [name, setName] = useState<string | null>(null)
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
+  const [adminOnlyPosting, setAdminOnlyPosting] = useState(false)
+  const [iAmAdmin, setIAmAdmin] = useState(false)
   const [loading, setLoading] = useState(true)
   const [denied, setDenied] = useState(false)
 
@@ -21,9 +25,15 @@ export default function GroupThreadPage() {
   useEffect(() => {
     if (userLoading || !myId) { if (!userLoading) setLoading(false); return }
     (async () => {
-      const { data, error } = await supabase.from('chat_groups').select('name').eq('id', groupId).single()
+      const [{ data, error }, { data: isAdmin }] = await Promise.all([
+        supabase.from('chat_groups').select('name, avatar_url, admin_only_posting').eq('id', groupId).single(),
+        supabase.rpc('chat_group_admin', { p_group_id: groupId }),
+      ])
       if (error || !data) { setDenied(true); setLoading(false); return }
       setName(data.name)
+      setAvatarUrl(data.avatar_url)
+      setAdminOnlyPosting(data.admin_only_posting)
+      setIAmAdmin(!!isAdmin)
       setLoading(false)
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -38,6 +48,7 @@ export default function GroupThreadPage() {
       <div className="flex items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3 min-w-0">
           <Link href="/chats/groups" className="text-slate-500 hover:text-slate-700 shrink-0"><ArrowLeft size={20} /></Link>
+          <Avatar url={avatarUrl} name={name} size={34} />
           <h1 className="font-bold text-slate-800 truncate">{name}</h1>
         </div>
         <Link href={`/chats/groups/${groupId}/info`} className="text-slate-400 hover:text-slate-600 shrink-0"><Settings size={19} /></Link>
@@ -46,6 +57,7 @@ export default function GroupThreadPage() {
         groupId={groupId}
         myId={myId}
         canModerate={false}
+        canPost={!adminOnlyPosting || iAmAdmin}
         accentBg="bg-gs-primary"
         placeholder="Message the group…"
         emptyText="No messages yet — say hi."

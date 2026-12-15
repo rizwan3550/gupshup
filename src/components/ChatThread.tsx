@@ -411,6 +411,10 @@ export default function ChatThread({
         <div ref={bottomRef} />
       </div>
 
+      {!canPost && (
+        <p className="text-center text-slate-400 font-sans text-[12.5px] py-2">Only admins can send messages in this group</p>
+      )}
+
       {canPost && (
         <>
           {replyingTo && (

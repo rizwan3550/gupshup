@@ -6,6 +6,7 @@ import { ArrowLeft, UsersRound, Plus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
+import { Avatar } from '@/components/Avatar'
 import CreateGroupModal from '@/components/CreateGroupModal'
 
 interface GroupThread {
@@ -17,6 +18,9 @@ interface GroupThread {
   unread: boolean
   member_count: number
   is_admin: boolean
+  avatar_url: string | null
+  description: string | null
+  admin_only_posting: boolean
 }
 
 function preview(t: GroupThread) {
@@ -79,9 +83,12 @@ export default function GroupsPage() {
               href={`/chats/groups/${g.group_id}`}
               className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-4 hover:border-gs-primary transition-all"
             >
-              <div className="min-w-0">
-                <p className="font-semibold text-slate-800 truncate">{g.name}</p>
-                <p className="text-[13px] text-slate-500 truncate">{preview(g)} · {g.member_count} members</p>
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar url={g.avatar_url} name={g.name} size={40} />
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-800 truncate">{g.name}</p>
+                  <p className="text-[13px] text-slate-500 truncate">{preview(g)} · {g.member_count} members</p>
+                </div>
               </div>
               {g.unread && <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-gs-primary" />}
             </Link>

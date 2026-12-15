@@ -1,8 +1,8 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Crown, UserPlus, UserMinus, LogOut, Trash2, Pencil, Check, X } from 'lucide-react'
+import { ArrowLeft, Crown, UserPlus, UserMinus, LogOut, Trash2, Pencil, Check, X, Camera, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
@@ -13,18 +13,29 @@ import AddGroupMemberModal from '@/components/AddGroupMemberModal'
 
 interface Member { portal_user_id: string | null; admin_user_id: string | null; name: string; is_admin: boolean; avatar_url: string | null }
 
+const MAX_AVATAR_SIZE = 5 * 1024 * 1024
+const ACCEPTED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+
 export default function GroupInfoPage() {
   const supabase = createClient()
   const router = useRouter()
   const { groupId } = useParams<{ groupId: string }>()
   const { loading: userLoading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
   const [name, setName] = useState('')
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
+  const [description, setDescription] = useState<string | null>(null)
+  const [adminOnlyPosting, setAdminOnlyPosting] = useState(false)
   const [members, setMembers] = useState<Member[]>([])
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
+  const [editingDescription, setEditingDescription] = useState(false)
+  const [descriptionDraft, setDescriptionDraft] = useState('')
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
+  const [togglingPosting, setTogglingPosting] = useState(false)
   const [busy, setBusy] = useState(false)
+  const avatarInputRef = useRef<HTMLInputElement>(null)
 
   const myId = portalUserId ?? committeeAdminId
   const isMine = (m: Member) => (m.portal_user_id !== null && m.portal_user_id === portalUserId) || (m.admin_user_id !== null && m.admin_user_id === committeeAdminId)
@@ -32,12 +43,16 @@ export default function GroupInfoPage() {
 
   const load = async () => {
     const [{ data: group }, { data: roster, error }] = await Promise.all([
-      supabase.from('chat_groups').select('name').eq('id', groupId).single(),
+      supabase.from('chat_groups').select('name, avatar_url, description, admin_only_posting').eq('id', groupId).single(),
       supabase.rpc('list_chat_group_members', { p_group_id: groupId }),
     ])
     if (error || !group) { setLoading(false); return }
     setName(group.name)
     setNameDraft(group.name)
+    setAvatarUrl(group.avatar_url)
+    setDescription(group.description)
+    setDescriptionDraft(group.description ?? '')
+    setAdminOnlyPosting(group.admin_only_posting)
     setMembers((roster ?? []) as Member[])
     setLoading(false)
   }
@@ -60,6 +75,59 @@ export default function GroupInfoPage() {
       toast.error(friendlyError(e))
     } finally {
       setBusy(false)
+    }
+  }
+
+  const pickAvatar = () => avatarInputRef.current?.click()
+  const onAvatarChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!ACCEPTED_AVATAR_TYPES.includes(file.type)) { toast.error('Please choose a JPG, PNG, WEBP or GIF image'); return }
+    if (file.size > MAX_AVATAR_SIZE) { toast.error('Image must be under 5MB'); return }
+    setUploadingAvatar(true)
+    try {
+      const fileName = `${Date.now()}_${file.name.replace(/\s+/g, '_')}`
+      const { data, error: upErr } = await supabase.storage.from('images').upload(fileName, file)
+      if (upErr) throw upErr
+      const { data: urlData } = supabase.storage.from('images').getPublicUrl(data.path)
+      const { error } = await supabase.rpc('set_chat_group_avatar_url', { p_group_id: groupId, p_avatar_url: urlData.publicUrl })
+      if (error) throw error
+      setAvatarUrl(urlData.publicUrl)
+    } catch (e) {
+      toast.error(friendlyError(e))
+    } finally {
+      setUploadingAvatar(false)
+    }
+  }
+
+  const saveDescription = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const { error } = await supabase.rpc('set_chat_group_description', { p_group_id: groupId, p_description: descriptionDraft.trim() || null })
+      if (error) throw error
+      setDescription(descriptionDraft.trim() || null)
+      setEditingDescription(false)
+    } catch (e) {
+      toast.error(friendlyError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const togglePostingMode = async () => {
+    if (togglingPosting) return
+    setTogglingPosting(true)
+    const next = !adminOnlyPosting
+    try {
+      const { error } = await supabase.rpc('set_chat_group_posting_mode', { p_group_id: groupId, p_admin_only: next })
+      if (error) throw error
+      setAdminOnlyPosting(next)
+    } catch (e) {
+      toast.error(friendlyError(e))
+    } finally {
+      setTogglingPosting(false)
     }
   }
 
@@ -131,6 +199,21 @@ export default function GroupInfoPage() {
         <h1 className="font-bold text-slate-800">Group info</h1>
       </div>
 
+      <div className="flex flex-col items-center gap-2 mb-4">
+        {iAmAdmin ? (
+          <button onClick={pickAvatar} disabled={uploadingAvatar} className="relative cursor-pointer disabled:opacity-60" title="Change group photo">
+            <Avatar url={avatarUrl} name={name} size={88} />
+            <span className="absolute bottom-0 right-0 bg-gs-primary text-white rounded-full w-7 h-7 flex items-center justify-center border-2 border-white">
+              <Camera size={13} />
+            </span>
+          </button>
+        ) : (
+          <Avatar url={avatarUrl} name={name} size={88} />
+        )}
+        <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={onAvatarChosen} />
+        {uploadingAvatar && <p className="text-[12px] text-slate-400 font-sans">Uploading…</p>}
+      </div>
+
       <div className="bg-white border border-slate-200 rounded-2xl p-4 mb-4">
         {editingName ? (
           <div className="flex items-center gap-2">
@@ -153,6 +236,50 @@ export default function GroupInfoPage() {
           </div>
         )}
       </div>
+
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 mb-4">
+        {editingDescription ? (
+          <div className="flex flex-col gap-2">
+            <textarea
+              autoFocus
+              value={descriptionDraft}
+              onChange={(e) => setDescriptionDraft(e.target.value)}
+              maxLength={500}
+              rows={3}
+              placeholder="Add a group description…"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-[13.5px] font-sans outline-none focus:border-gs-primary resize-none"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button onClick={() => { setEditingDescription(false); setDescriptionDraft(description ?? '') }} className="text-slate-400 cursor-pointer"><X size={18} /></button>
+              <button onClick={saveDescription} disabled={busy} className="text-gs-primary cursor-pointer disabled:opacity-50"><Check size={18} /></button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-start justify-between gap-2">
+            <p className={`text-[13.5px] font-sans ${description ? 'text-slate-600' : 'text-slate-400 italic'}`}>
+              {description ?? (iAmAdmin ? 'Add a group description…' : 'No description')}
+            </p>
+            {iAmAdmin && (
+              <button onClick={() => setEditingDescription(true)} className="text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"><Pencil size={16} /></button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {iAmAdmin && (
+        <button
+          onClick={togglePostingMode}
+          disabled={togglingPosting}
+          className="w-full flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl p-4 mb-4 cursor-pointer disabled:opacity-60"
+        >
+          <span className="flex items-center gap-2.5 text-[13.5px] font-sans font-semibold text-slate-700">
+            <ShieldCheck size={16} className="text-slate-400" /> Only admins can send messages
+          </span>
+          <span className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${adminOnlyPosting ? 'bg-gs-primary' : 'bg-slate-200'}`}>
+            <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${adminOnlyPosting ? 'translate-x-5' : 'translate-x-1'}`} />
+          </span>
+        </button>
+      )}
 
       <div className="flex items-center justify-between mb-2 px-1">
         <p className="text-[13px] font-sans font-semibold text-slate-500">{members.length} members</p>
