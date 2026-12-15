@@ -9,9 +9,10 @@ import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { hashableContactHashes } from '@/lib/phoneHash'
 import { friendlyError } from '@/lib/errors'
+import { Avatar } from '@/components/Avatar'
 
 interface DeviceContact { id: string; name: string; phones: string[] }
-interface Match { hash: string; user_id: string; name: string; is_portal: boolean }
+interface Match { hash: string; user_id: string; name: string; is_portal: boolean; avatar_url: string | null }
 
 export default function ContactsPage() {
   const supabase = createClient()
@@ -152,9 +153,12 @@ export default function ContactsPage() {
             const match = matchByContact.get(c.id)
             return (
               <div key={c.id} className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-4">
-                <div className="min-w-0">
-                  <p className="font-semibold text-slate-800 truncate">{c.name}</p>
-                  <p className="text-[12.5px] text-slate-500 truncate">{c.phones[0]}</p>
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar url={match?.avatar_url} name={c.name} size={38} />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-800 truncate">{c.name}</p>
+                    <p className="text-[12.5px] text-slate-500 truncate">{c.phones[0]}</p>
+                  </div>
                 </div>
                 {match ? (
                   <button

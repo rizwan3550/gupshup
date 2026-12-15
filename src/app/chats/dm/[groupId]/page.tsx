@@ -6,6 +6,7 @@ import { ArrowLeft } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
+import { Avatar } from '@/components/Avatar'
 import ChatThread from '@/components/ChatThread'
 
 export default function DmThreadPage() {
@@ -13,6 +14,7 @@ export default function DmThreadPage() {
   const { groupId } = useParams<{ groupId: string }>()
   const { loading: userLoading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
   const [otherName, setOtherName] = useState<string | null>(null)
+  const [otherAvatarUrl, setOtherAvatarUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [denied, setDenied] = useState(false)
 
@@ -27,10 +29,16 @@ export default function DmThreadPage() {
         (m.admin_user_id !== null && m.admin_user_id === committeeAdminId)
       const other = (members ?? []).find((m) => !isMine(m))
       if (!other) { setDenied(true); setLoading(false); return }
-      const { data: name } = await supabase.rpc('resolve_chat_sender_name', {
-        p_sender_portal_user_id: other.portal_user_id, p_sender_admin_user_id: other.admin_user_id,
-      })
+      const [{ data: name }, { data: avatar }] = await Promise.all([
+        supabase.rpc('resolve_chat_sender_name', {
+          p_sender_portal_user_id: other.portal_user_id, p_sender_admin_user_id: other.admin_user_id,
+        }),
+        supabase.rpc('resolve_chat_sender_avatar', {
+          p_portal_user_id: other.portal_user_id, p_admin_user_id: other.admin_user_id,
+        }),
+      ])
       setOtherName((name as string | null) ?? 'Unknown')
+      setOtherAvatarUrl((avatar as string | null) ?? null)
       setLoading(false)
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -44,6 +52,7 @@ export default function DmThreadPage() {
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
       <div className="flex items-center gap-3 mb-4">
         <Link href="/chats/dm" className="text-slate-500 hover:text-slate-700"><ArrowLeft size={20} /></Link>
+        <Avatar url={otherAvatarUrl} name={otherName} size={34} />
         <h1 className="font-bold text-slate-800">{otherName}</h1>
       </div>
       <ChatThread

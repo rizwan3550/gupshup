@@ -7,10 +7,11 @@ import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
+import { Avatar } from '@/components/Avatar'
 import { friendlyError } from '@/lib/errors'
 import AddGroupMemberModal from '@/components/AddGroupMemberModal'
 
-interface Member { portal_user_id: string | null; admin_user_id: string | null; name: string; is_admin: boolean }
+interface Member { portal_user_id: string | null; admin_user_id: string | null; name: string; is_admin: boolean; avatar_url: string | null }
 
 export default function GroupInfoPage() {
   const supabase = createClient()
@@ -168,7 +169,8 @@ export default function GroupInfoPage() {
           const mine = isMine(m)
           return (
             <div key={key} className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3.5">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Avatar url={m.avatar_url} name={m.name} size={32} />
                 <p className="font-sans text-[14px] text-slate-800 truncate">{m.name}{mine ? ' (you)' : ''}</p>
                 {m.is_admin && <Crown size={14} className="text-amber-500 shrink-0" />}
               </div>

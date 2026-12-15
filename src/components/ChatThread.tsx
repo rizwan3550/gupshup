@@ -5,9 +5,10 @@ import { createClient } from '@/lib/supabase/client'
 import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { friendlyError } from '@/lib/errors'
+import { Avatar } from '@/components/Avatar'
 
 interface Reaction { emoji: string; count: number; reacted_by_me: boolean }
-interface MentionTag { id: string; name: string }
+interface MentionTag { id: string; name: string; avatar_url: string | null }
 interface Message {
   id: string
   body: string
@@ -15,6 +16,7 @@ interface Message {
   sender_portal_user_id: string | null
   sender_admin_user_id: string | null
   sender_name: string | null
+  sender_avatar_url: string | null
   is_deleted: boolean
   reactions: Reaction[] | null
   kind: 'text' | 'image' | 'voice'
@@ -23,11 +25,12 @@ interface Message {
   reply_to_message_id: string | null
   reply_to_body: string | null
   reply_to_sender_name: string | null
+  reply_to_sender_avatar_url: string | null
   seen: boolean
   mentions: MentionTag[] | null
 }
 interface MutedMember { key: string; portal_user_id: string | null; admin_user_id: string | null; name: string | null; reason: string | null }
-interface MemberOption { id: string; name: string; is_portal: boolean }
+interface MemberOption { id: string; name: string; is_portal: boolean; avatar_url: string | null }
 
 function renderBody(body: string, mentions: MentionTag[] | null, mine: boolean) {
   if (!mentions || mentions.length === 0) return body
@@ -336,7 +339,10 @@ export default function ChatThread({
           const canDeleteThis = !m.is_deleted && (mine || canModerate)
           return (
             <div key={m.id} className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
-              <span className="text-[11.5px] text-slate-400 font-sans mb-0.5">{m.sender_name ?? '—'} · {timeLabel(m.created_at)}</span>
+              <div className={`flex items-center gap-1.5 mb-0.5 ${mine ? 'flex-row-reverse' : 'flex-row'}`}>
+                <Avatar url={m.sender_avatar_url} name={m.sender_name} size={18} />
+                <span className="text-[11.5px] text-slate-400 font-sans">{m.sender_name ?? '—'} · {timeLabel(m.created_at)}</span>
+              </div>
 
               {m.reply_to_message_id && !m.is_deleted && (
                 <div className={`text-[11.5px] font-sans px-2.5 py-1 mb-0.5 rounded-lg border-l-2 max-w-[75%] truncate ${mine ? 'border-white/60 bg-white/10 text-white/80' : 'border-slate-300 bg-slate-50 text-slate-500'}`}>
@@ -420,7 +426,8 @@ export default function ChatThread({
             {mentionQuery !== null && mentionResults.length > 0 && (
               <div className="absolute bottom-[calc(100%+6px)] left-0 bg-white border border-slate-200 rounded-xl shadow-lg py-1 w-56 max-h-48 overflow-y-auto z-20">
                 {mentionResults.map((opt) => (
-                  <button key={opt.id} onClick={() => selectMention(opt)} className="w-full text-left px-3 py-1.5 font-sans text-[13px] text-slate-700 hover:bg-slate-50 cursor-pointer">
+                  <button key={opt.id} onClick={() => selectMention(opt)} className="w-full flex items-center gap-2 text-left px-3 py-1.5 font-sans text-[13px] text-slate-700 hover:bg-slate-50 cursor-pointer">
+                    <Avatar url={opt.avatar_url} name={opt.name} size={20} />
                     {opt.name}
                   </button>
                 ))}

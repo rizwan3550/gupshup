@@ -14,7 +14,10 @@ export function useMyIdentity() {
   const [loggedIn, setLoggedIn] = useState(false)
   const [portalUserId, setPortalUserId] = useState<string | null>(null)
   const [portalName, setPortalName] = useState<string | null>(null)
+  const [portalAvatarUrl, setPortalAvatarUrl] = useState<string | null>(null)
   const [committeeAdminId, setCommitteeAdminId] = useState<string | null>(null)
+  const [committeeName, setCommitteeName] = useState<string | null>(null)
+  const [committeeAvatarUrl, setCommitteeAvatarUrl] = useState<string | null>(null)
 
   useEffect(() => {
     (async () => {
@@ -22,16 +25,31 @@ export function useMyIdentity() {
       if (!user) { setLoading(false); return }
       setLoggedIn(true)
       const [{ data: portal }, { data: committeeId }] = await Promise.all([
-        supabase.from('portal_users').select('id, full_name').eq('auth_user_id', user.id).maybeSingle(),
+        supabase.from('portal_users').select('id, full_name, avatar_url').eq('auth_user_id', user.id).maybeSingle(),
         supabase.rpc('current_committee_admin_id'),
       ])
       setPortalUserId(portal?.id ?? null)
       setPortalName(portal?.full_name ?? null)
-      setCommitteeAdminId((committeeId as string | null) ?? null)
+      setPortalAvatarUrl(portal?.avatar_url ?? null)
+      const adminId = (committeeId as string | null) ?? null
+      setCommitteeAdminId(adminId)
+      if (adminId) {
+        const [{ data: name }, { data: avatar }] = await Promise.all([
+          supabase.rpc('resolve_chat_sender_name', { p_sender_portal_user_id: null, p_sender_admin_user_id: adminId }),
+          supabase.rpc('resolve_chat_sender_avatar', { p_portal_user_id: null, p_admin_user_id: adminId }),
+        ])
+        setCommitteeName((name as string | null) ?? null)
+        setCommitteeAvatarUrl((avatar as string | null) ?? null)
+      }
       setLoading(false)
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return { loading, loggedIn, portalUserId, portalName, committeeAdminId }
+  return {
+    loading, loggedIn, portalUserId, portalName, portalAvatarUrl,
+    committeeAdminId, committeeName, committeeAvatarUrl,
+    myName: portalName ?? committeeName,
+    myAvatarUrl: portalAvatarUrl ?? committeeAvatarUrl,
+  }
 }

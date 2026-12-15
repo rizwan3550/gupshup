@@ -4,8 +4,9 @@ import { X, Search } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { friendlyError } from '@/lib/errors'
 import { toast } from 'sonner'
+import { Avatar } from '@/components/Avatar'
 
-interface Person { id: string; name: string; is_portal: boolean }
+interface Person { id: string; name: string; is_portal: boolean; avatar_url: string | null }
 
 export default function StartDmModal({ onClose, onStarted }: { onClose: () => void; onStarted: (groupId: string) => void }) {
   const supabase = createClient()
@@ -69,8 +70,11 @@ export default function StartDmModal({ onClose, onStarted }: { onClose: () => vo
               onClick={() => start(p)}
               className="w-full flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-slate-50 cursor-pointer disabled:opacity-50 text-left"
             >
-              <span className="font-sans text-[14px] text-slate-800">{p.name}</span>
-              <span className="text-[11px] font-sans text-slate-400">{p.is_portal ? 'Resident' : 'Committee'}</span>
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Avatar url={p.avatar_url} name={p.name} size={30} />
+                <span className="font-sans text-[14px] text-slate-800 truncate">{p.name}</span>
+              </span>
+              <span className="text-[11px] font-sans text-slate-400 shrink-0">{p.is_portal ? 'Resident' : 'Committee'}</span>
             </button>
           ))}
         </div>

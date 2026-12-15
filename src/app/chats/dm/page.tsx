@@ -6,11 +6,13 @@ import { ArrowLeft, MessageSquareText, Plus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
+import { Avatar } from '@/components/Avatar'
 import StartDmModal from '@/components/StartDmModal'
 
 interface DmThread {
   group_id: string
   other_name: string | null
+  other_avatar_url: string | null
   last_body: string | null
   last_kind: 'text' | 'image' | 'voice' | null
   last_created_at: string | null
@@ -77,9 +79,12 @@ export default function DirectMessagesPage() {
               href={`/chats/dm/${t.group_id}`}
               className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-4 hover:border-gs-primary transition-all"
             >
-              <div className="min-w-0">
-                <p className="font-semibold text-slate-800 truncate">{t.other_name ?? 'Unknown'}</p>
-                <p className="text-[13px] text-slate-500 truncate">{preview(t)}</p>
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar url={t.other_avatar_url} name={t.other_name} size={40} />
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-800 truncate">{t.other_name ?? 'Unknown'}</p>
+                  <p className="text-[13px] text-slate-500 truncate">{preview(t)}</p>
+                </div>
               </div>
               {t.unread && <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-gs-primary" />}
             </Link>

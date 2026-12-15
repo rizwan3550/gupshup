@@ -3,10 +3,11 @@ import Link from 'next/link'
 import { MessageCircle, MessageSquareText, Users, UsersRound, LogIn, Contact } from 'lucide-react'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
+import { Avatar } from '@/components/Avatar'
 import { DownloadAppBanner } from '@/components/DownloadAppBanner'
 
 export default function HomePage() {
-  const { loading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
+  const { loading, loggedIn, portalUserId, committeeAdminId, myName, myAvatarUrl } = useMyIdentity()
 
   if (loading) {
     return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
@@ -28,7 +29,14 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen max-w-md mx-auto px-5 py-10">
-      <h1 className="text-2xl font-bold text-gs-primary-dark mb-1">GupShup</h1>
+      <div className="flex items-center justify-between mb-1">
+        <h1 className="text-2xl font-bold text-gs-primary-dark">GupShup</h1>
+        {(portalUserId || committeeAdminId) && (
+          <Link href="/profile" title="My Profile">
+            <Avatar url={myAvatarUrl} name={myName} size={38} />
+          </Link>
+        )}
+      </div>
       <p className="text-slate-500 text-[14px] mb-4">Dhab Pari community chat</p>
 
       <DownloadAppBanner />
