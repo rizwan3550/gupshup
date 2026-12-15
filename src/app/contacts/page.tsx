@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Users, CheckCircle2 } from 'lucide-react'
+import { ArrowLeft, Users, CheckCircle2, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
@@ -77,6 +77,12 @@ export default function ContactsPage() {
       setErrorDetail(e instanceof Error ? `${e.name}: ${e.message}` : JSON.stringify(e))
       setStatus('error')
     }
+  }
+
+  const invite = (c: DeviceContact) => {
+    const phone = c.phones[0]
+    const text = "Join me on GupShup — our village's own chat app: https://gupshup.dhabpari.com"
+    window.location.href = `sms:${phone}?body=${encodeURIComponent(text)}`
   }
 
   const message = async (match: Match) => {
@@ -159,7 +165,12 @@ export default function ContactsPage() {
                     <CheckCircle2 size={13} /> GupShup
                   </button>
                 ) : (
-                  <span className="shrink-0 text-[11.5px] text-slate-400 font-sans">Not on GupShup</span>
+                  <button
+                    onClick={() => invite(c)}
+                    className="shrink-0 flex items-center gap-1.5 text-[12px] font-sans font-semibold text-gs-primary border border-gs-primary/30 rounded-full px-3 py-1.5 cursor-pointer"
+                  >
+                    <Share2 size={13} /> Invite
+                  </button>
                 )}
               </div>
             )
