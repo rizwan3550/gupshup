@@ -56,4 +56,7 @@
          createContact()/deleteContact() are never called. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <!-- Push notifications, required at runtime on API 33+; the plugin's
+         own registration flow requests it. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>

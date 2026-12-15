@@ -66,8 +66,9 @@ keystore.properties
 .externalNativeBuild
 .cxx/
 
-# Google Services (e.g. APIs or Firebase)
-# google-services.json
+# Google Services (e.g. APIs or Firebase) — a real Firebase API key once
+# added, this repo is public, same discipline as the keystore above.
+google-services.json
 
 # Freeline
 freeline.py

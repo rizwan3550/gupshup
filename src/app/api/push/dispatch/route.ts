@@ -1,0 +1,69 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { getFirebaseMessaging } from '@/lib/firebaseAdmin'
+
+// Called by the dispatch_gupshup_push_notification() Postgres trigger
+// (dhab-pari migration 1059) right after a row lands in
+// gupshup_notifications. Same fire-and-forget contract as dhab-pari's own
+// /api/push/dispatch (348/766): the trigger doesn't wait on this route's
+// response. FCM-only, no Web Push -- GupShup's primary surface is the
+// native Android app, not the browser, so Web Push's added complexity
+// (VAPID keys, service worker subscriptions) isn't earning its keep here.
+
+interface DispatchBody {
+  table: 'gupshup_notifications'
+  id: string
+}
+
+export async function POST(req: NextRequest) {
+  const auth = req.headers.get('authorization')
+  if (auth !== `Bearer ${process.env.GUPSHUP_PUSH_TRIGGER_SECRET}`) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const messaging = getFirebaseMessaging()
+  if (!messaging) {
+    // Genuinely optional -- the trigger that calls this doesn't wait on
+    // the response, so failing loudly here just skips this one delivery.
+    return NextResponse.json({ error: 'Push notifications are not configured (missing Firebase env vars).' }, { status: 503 })
+  }
+
+  const { table, id } = (await req.json()) as DispatchBody
+  if (table !== 'gupshup_notifications') {
+    return NextResponse.json({ error: 'Unknown table' }, { status: 400 })
+  }
+
+  const supabase = createAdminClient()
+  const { data: row, error: rowError } = await supabase
+    .from('gupshup_notifications')
+    .select('id, title, body, link, portal_user_id, admin_user_id')
+    .eq('id', id)
+    .maybeSingle()
+  if (rowError) return NextResponse.json({ error: rowError.message }, { status: 500 })
+  if (!row) return NextResponse.json({ ok: true, note: 'row not found' })
+
+  const ownerColumn = row.portal_user_id ? 'portal_user_id' : 'admin_user_id'
+  const recipientId = row.portal_user_id ?? row.admin_user_id
+
+  const { data: tokens } = await supabase.from('gupshup_fcm_tokens').select('id, token').eq(ownerColumn, recipientId)
+  if (!tokens?.length) return NextResponse.json({ ok: true, note: 'no subscriptions' })
+
+  const results = await Promise.allSettled(
+    tokens.map((t) =>
+      messaging.send({
+        token: t.token,
+        notification: { title: row.title, body: row.body ?? '' },
+        data: { link: row.link ?? '/' },
+        android: { priority: 'high' },
+      }).catch(async (err) => {
+        // The app was uninstalled or the token rotated -- this one is dead.
+        if (err?.code === 'messaging/registration-token-not-registered' || err?.code === 'messaging/invalid-registration-token') {
+          await supabase.from('gupshup_fcm_tokens').delete().eq('id', t.id)
+        }
+        throw err
+      })
+    )
+  )
+
+  return NextResponse.json({ ok: true, sent: results.filter((r) => r.status === 'fulfilled').length, failed: results.filter((r) => r.status === 'rejected').length })
+}
