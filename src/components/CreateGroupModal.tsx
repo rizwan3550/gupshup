@@ -1,10 +1,12 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { X, Search, Check } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { friendlyError } from '@/lib/errors'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
+import { useContactMatches } from '@/hooks/useContactMatches'
+import { LoadingDots } from '@/components/LoadingDots'
 
 interface Person { id: string; name: string; is_portal: boolean; avatar_url: string | null }
 
@@ -16,6 +18,21 @@ export default function CreateGroupModal({ onClose, onCreated }: { onClose: () =
   const [results, setResults] = useState<Person[]>([])
   const [selected, setSelected] = useState<Person[]>([])
   const [creating, setCreating] = useState(false)
+  const { isNative, status: contactsStatus, contacts, matchByContact, scan } = useContactMatches()
+
+  // One row per real person, not per device contact (someone can be
+  // saved under two numbers) -- first match wins.
+  const contactPeople = useMemo(() => {
+    const seen = new Set<string>()
+    const people: Person[] = []
+    for (const c of contacts) {
+      const m = matchByContact.get(c.id)
+      if (!m || seen.has(m.user_id)) continue
+      seen.add(m.user_id)
+      people.push({ id: m.user_id, name: m.name, is_portal: m.is_portal, avatar_url: m.avatar_url })
+    }
+    return people
+  }, [contacts, matchByContact])
 
   useEffect(() => {
     if (step !== 'members') return
@@ -26,6 +43,11 @@ export default function CreateGroupModal({ onClose, onCreated }: { onClose: () =
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, step])
+
+  useEffect(() => {
+    if (step === 'members' && isNative && contactsStatus === 'idle') scan()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, isNative, contactsStatus])
 
   const toggle = (p: Person) => {
     setSelected((prev) => (prev.some((s) => s.id === p.id && s.is_portal === p.is_portal)
@@ -80,6 +102,44 @@ export default function CreateGroupModal({ onClose, onCreated }: { onClose: () =
           </div>
         ) : (
           <>
+            {isNative && (
+              <div className="px-3 pt-3">
+                <p className="text-[11px] font-sans font-semibold text-slate-400 uppercase tracking-wide mb-1.5">From your contacts</p>
+                {contactsStatus === 'asking' || contactsStatus === 'loading' ? (
+                  <div className="py-4 flex justify-center"><LoadingDots /></div>
+                ) : contactsStatus === 'denied' ? (
+                  <p className="text-slate-400 font-sans text-[12px] py-1">Contacts permission denied — search by name below instead.</p>
+                ) : contactsStatus === 'error' ? (
+                  <p className="text-slate-400 font-sans text-[12px] py-1">Couldn&apos;t read your contacts — search by name below instead.</p>
+                ) : contactPeople.length === 0 ? (
+                  <p className="text-slate-400 font-sans text-[12px] py-1">None of your contacts are on GupShup yet.</p>
+                ) : (
+                  <div className="max-h-36 overflow-y-auto flex flex-col">
+                    {contactPeople.map((p) => {
+                      const isSelected = selected.some((s) => s.id === p.id && s.is_portal === p.is_portal)
+                      return (
+                        <button
+                          key={`${p.is_portal}-${p.id}`}
+                          onClick={() => toggle(p)}
+                          className="w-full flex items-center justify-between gap-2 px-1 py-2 hover:bg-slate-50 cursor-pointer text-left rounded-lg"
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <Avatar url={p.avatar_url} name={p.name} size={30} />
+                            <span className="font-sans text-[14px] text-slate-800 truncate">{p.name}</span>
+                          </span>
+                          {isSelected && (
+                            <span className="w-5 h-5 rounded-full bg-gs-primary flex items-center justify-center shrink-0">
+                              <Check size={12} className="text-white" />
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+                <p className="text-[11px] font-sans font-semibold text-slate-400 uppercase tracking-wide mt-3 mb-1 border-t border-slate-100 pt-3">Or search by name</p>
+              </div>
+            )}
             <div className="p-3">
               <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
                 <Search size={15} className="text-slate-400" />
