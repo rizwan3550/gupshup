@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { MessageCircle, MessageSquareText, Users, LogIn } from 'lucide-react'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
+import { DownloadAppBanner } from '@/components/DownloadAppBanner'
 
 const PORTAL_LOGIN_URL = 'https://www.dhabpari.com/portal/login'
 
@@ -28,7 +29,9 @@ export default function HomePage() {
   return (
     <div className="min-h-screen max-w-md mx-auto px-5 py-10">
       <h1 className="text-2xl font-bold text-gs-primary-dark mb-1">GupShup</h1>
-      <p className="text-slate-500 text-[14px] mb-8">Dhab Pari community chat</p>
+      <p className="text-slate-500 text-[14px] mb-4">Dhab Pari community chat</p>
+
+      <DownloadAppBanner />
 
       <div className="flex flex-col gap-3">
         {(portalUserId || committeeAdminId) && (
