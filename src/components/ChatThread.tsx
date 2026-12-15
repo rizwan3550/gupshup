@@ -126,16 +126,22 @@ export default function ChatThread({
     let channel: RealtimeChannel | null = null;
 
     // GupShup reads its session from a cookie the main dhab-pari portal
-    // already set (shared .dhabpari.com domain), rather than from a
-    // sign-in that happens on this page -- supabase-js normally hands the
-    // current session's access token to the Realtime layer automatically
-    // via its own onAuthStateChange listener, but that only reliably fires
-    // for a session this client itself established. A session restored
-    // from a cookie written by a DIFFERENT origin is exactly the case
-    // Supabase's own docs call out: set it explicitly rather than trust
-    // the automatic wiring, which is what silently left Realtime stuck
-    // using the anon key here -- the channel reported SUBSCRIBED, but
-    // every postgres_changes event was then invisible to RLS.
+    // already set (shared .dhabpari.com domain). supabase-js's own
+    // automatic Realtime-auth wiring only reliably covers a session this
+    // client itself established at sign-in, so the initial token is set
+    // explicitly below -- but a cookie-restored session can sit open for
+    // hours, and the access token expires (1hr default) long before the
+    // tab is closed. Without re-arming it on every refresh, Realtime kept
+    // authorizing postgres_changes broadcasts against an increasingly
+    // stale token: the channel still reported SUBSCRIBED (that handshake
+    // only happens once, while the token was still fresh), but every
+    // event arriving afterward silently failed its RLS check and never
+    // reached the client -- exactly why this worked right after sign-in
+    // and stopped working later in the same session.
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.access_token) supabase.realtime.setAuth(session.access_token)
+    });
+
     (async () => {
       const { data: { session } } = await supabase.auth.getSession()
       if (cancelled) return
@@ -156,7 +162,7 @@ export default function ChatThread({
         .subscribe((status, err) => { console.log('[chat realtime] status:', status, err) })
     })()
 
-    return () => { cancelled = true; if (channel) supabase.removeChannel(channel) }
+    return () => { cancelled = true; authListener.subscription.unsubscribe(); if (channel) supabase.removeChannel(channel) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId])
 
