@@ -14,10 +14,18 @@ const config: CapacitorConfig = {
   server: {
     url: 'https://gupshup.dhabpari.com',
     androidScheme: 'https',
-    // A logged-out user is sent to the portal's own login page
-    // (www.dhabpari.com/portal/login) -- that has to stay navigable from
-    // inside this WebView too, not just gupshup's own subdomain.
-    allowNavigation: ['dhabpari.com', '*.dhabpari.com'],
+    // CRITICAL: scoped to gupshup's own subdomain ONLY. A wider list here
+    // (an earlier version had 'dhabpari.com'/'*.dhabpari.com', copied from
+    // dhab-pari's own config without thinking it through) lets the WebView
+    // navigate there directly -- and the logged-out screen's one real
+    // outbound link, "Go to portal login" (www.dhabpari.com/portal/login),
+    // would then load the ENTIRE dhab-pari portal, already-logged-in
+    // session and all, inside what's supposed to be the GupShup app shell.
+    // Scoped this tight, Capacitor's own default behavior for a navigation
+    // attempt outside allowNavigation is to hand it to the system's
+    // external browser instead -- which is exactly what that one link
+    // should do anyway.
+    allowNavigation: ['gupshup.dhabpari.com'],
   },
   plugins: {
     SplashScreen: {
