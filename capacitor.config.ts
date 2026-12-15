@@ -31,9 +31,16 @@ const config: CapacitorConfig = {
     SplashScreen: {
       launchShowDuration: 0,
       launchAutoHide: false,
-      backgroundColor: '#0f9d8f',
+      backgroundColor: '#0b141a',
       androidScaleType: 'CENTER_INSIDE',
       showSpinner: false,
+    },
+    // Config-level values apply from first launch, before StatusBarSetup's
+    // JS runs -- avoids a flash of the OS default color.
+    StatusBar: {
+      style: 'DARK',
+      backgroundColor: '#111b21',
+      overlaysWebView: false,
     },
   },
 };

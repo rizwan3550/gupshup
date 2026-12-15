@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
 import { PushSetup } from "@/components/PushSetup";
+import { StatusBarSetup } from "@/components/StatusBarSetup";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -25,6 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased min-h-screen">
         {children}
         <PushSetup />
+        <StatusBarSetup />
         <Toaster position="top-center" richColors theme="dark" />
       </body>
     </html>

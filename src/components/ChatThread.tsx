@@ -331,7 +331,14 @@ export default function ChatThread({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto bg-gs-surface border border-gs-border rounded-2xl p-4 flex flex-col gap-3 mb-3">
+      <div
+        className="flex-1 overflow-y-auto -mx-4 px-4 py-3 flex flex-col gap-3 mb-3"
+        style={{
+          backgroundColor: '#0b141a',
+          backgroundImage:
+            "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='%23ffffff' fill-opacity='0.025'%3E%3Ccircle cx='20' cy='20' r='2'/%3E%3Ccircle cx='60' cy='60' r='2'/%3E%3Ccircle cx='60' cy='20' r='1.2'/%3E%3Ccircle cx='20' cy='60' r='1.2'/%3E%3C/g%3E%3C/svg%3E\")",
+        }}
+      >
         {messages.length === 0 ? (
           <p className="text-center text-gs-text-muted font-sans text-[13.5px] py-8">{emptyText}</p>
         ) : messages.map((m) => {
@@ -451,9 +458,9 @@ export default function ChatThread({
               placeholder={placeholder}
               maxLength={2000}
               disabled={recording}
-              className="input-field flex-1"
+              className="flex-1 bg-gs-surface-2 text-gs-text placeholder:text-gs-text-muted rounded-full px-4 py-2.5 text-[15px] outline-none border-2 border-transparent focus:border-gs-primary"
             />
-            <button onClick={() => send()} disabled={sending || recording || !body.trim()} className={`${accentBg} text-white rounded-xl px-4 flex items-center justify-center disabled:opacity-50 cursor-pointer`}>
+            <button onClick={() => send()} disabled={sending || recording || !body.trim()} className={`${accentBg} text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center disabled:opacity-50 cursor-pointer`}>
               <Send size={16} />
             </button>
           </div>
