@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck } from 'lucide-react'
 import { toast } from 'sonner'
@@ -121,19 +122,40 @@ export default function ChatThread({
   }, [groupId])
 
   useEffect(() => {
-    const channel = supabase
-      .channel(`chat-thread:${groupId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
-        (payload) => { console.log('[chat realtime] INSERT received', payload); loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }) })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
-        (payload) => {
-          const row = payload.new as { id: string; body: string; deleted_at: string | null }
-          setMessages((cur) => cur.map((m) => m.id === row.id ? { ...m, body: row.body, is_deleted: !!row.deleted_at } : m))
-        })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_reactions' }, () => { loadMessages() })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_read_marks', filter: `thread_ref_id=eq.${groupId}` }, () => { loadMessages() })
-      .subscribe((status, err) => { console.log('[chat realtime]', status, err) })
-    return () => { supabase.removeChannel(channel) }
+    let cancelled = false
+    let channel: RealtimeChannel | null = null;
+
+    // GupShup reads its session from a cookie the main dhab-pari portal
+    // already set (shared .dhabpari.com domain), rather than from a
+    // sign-in that happens on this page -- supabase-js normally hands the
+    // current session's access token to the Realtime layer automatically
+    // via its own onAuthStateChange listener, but that only reliably fires
+    // for a session this client itself established. A session restored
+    // from a cookie written by a DIFFERENT origin is exactly the case
+    // Supabase's own docs call out: set it explicitly rather than trust
+    // the automatic wiring, which is what silently left Realtime stuck
+    // using the anon key here -- the channel reported SUBSCRIBED, but
+    // every postgres_changes event was then invisible to RLS.
+    (async () => {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (cancelled) return
+      if (session?.access_token) supabase.realtime.setAuth(session.access_token)
+
+      channel = supabase
+        .channel(`chat-thread:${groupId}`)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
+          () => { loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }) })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
+          (payload) => {
+            const row = payload.new as { id: string; body: string; deleted_at: string | null }
+            setMessages((cur) => cur.map((m) => m.id === row.id ? { ...m, body: row.body, is_deleted: !!row.deleted_at } : m))
+          })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_reactions' }, () => { loadMessages() })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_read_marks', filter: `thread_ref_id=eq.${groupId}` }, () => { loadMessages() })
+        .subscribe()
+    })()
+
+    return () => { cancelled = true; if (channel) supabase.removeChannel(channel) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId])
 
