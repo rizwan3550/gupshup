@@ -47,4 +47,9 @@
          these since it has no in-app recording/capture. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Contact discovery (@capacitor-community/contacts) -- read only,
+         never write; the plugin's own manifest declares no permissions
+         itself, so this is required here for its runtime permission
+         request to have anything to grant. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 </manifest>
