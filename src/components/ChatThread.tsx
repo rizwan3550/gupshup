@@ -162,7 +162,15 @@ export default function ChatThread({
         .subscribe((status, err) => { console.log('[chat realtime] status:', status, err) })
     })()
 
-    return () => { cancelled = true; authListener.subscription.unsubscribe(); if (channel) supabase.removeChannel(channel) }
+    // dhab-pari's own "live" screens (useRealtimeRefresh.ts,
+    // useBookingLiveStatus.ts) never trust postgres_changes delivery
+    // alone -- every one of them pairs it with a poll fallback for
+    // exactly this kind of silent Realtime failure. Chat gets the same
+    // safety net: a message shows up within a few seconds even if the
+    // websocket/auth-refresh race above still drops an event.
+    const pollIv = setInterval(() => loadMessages(), 5000)
+
+    return () => { cancelled = true; authListener.subscription.unsubscribe(); clearInterval(pollIv); if (channel) supabase.removeChannel(channel) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId])
 
