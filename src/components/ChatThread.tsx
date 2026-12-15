@@ -145,13 +145,12 @@ export default function ChatThread({
     (async () => {
       const { data: { session } } = await supabase.auth.getSession()
       if (cancelled) return
-      console.log('[chat realtime] session present:', !!session, 'token length:', session?.access_token?.length ?? 0)
       if (session?.access_token) supabase.realtime.setAuth(session.access_token)
 
       channel = supabase
         .channel(`chat-thread:${groupId}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
-          (payload) => { console.log('[chat realtime] INSERT received', payload); loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }) })
+          () => { loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }) })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
           (payload) => {
             const row = payload.new as { id: string; body: string; deleted_at: string | null }
@@ -159,7 +158,7 @@ export default function ChatThread({
           })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_reactions' }, () => { loadMessages() })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_read_marks', filter: `thread_ref_id=eq.${groupId}` }, () => { loadMessages() })
-        .subscribe((status, err) => { console.log('[chat realtime] status:', status, err) })
+        .subscribe()
     })()
 
     // dhab-pari's own "live" screens (useRealtimeRefresh.ts,
