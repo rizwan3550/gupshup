@@ -3,10 +3,12 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Users, CheckCircle2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { hashableContactHashes } from '@/lib/phoneHash'
+import { friendlyError } from '@/lib/errors'
 
 interface DeviceContact { id: string; name: string; phones: string[] }
 interface Match { hash: string; user_id: string; name: string; is_portal: boolean }
@@ -87,6 +89,8 @@ export default function ContactsPage() {
       })
       if (error) throw error
       router.push(`/chats/dm/${data}`)
+    } catch (e) {
+      toast.error(friendlyError(e))
     } finally {
       setStarting(null)
     }
