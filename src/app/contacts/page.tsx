@@ -17,6 +17,7 @@ export default function ContactsPage() {
   const { loading: userLoading, loggedIn } = useMyIdentity()
   const [isNative, setIsNative] = useState<boolean | null>(null)
   const [status, setStatus] = useState<'idle' | 'asking' | 'loading' | 'done' | 'denied' | 'error'>('idle')
+  const [errorDetail, setErrorDetail] = useState<string | null>(null)
   const [contacts, setContacts] = useState<DeviceContact[]>([])
   const [matchByContact, setMatchByContact] = useState<Map<string, Match>>(new Map())
   const [starting, setStarting] = useState<string | null>(null)
@@ -69,7 +70,9 @@ export default function ContactsPage() {
       }
       setMatchByContact(byContact)
       setStatus('done')
-    } catch {
+    } catch (e) {
+      console.error('[contacts] scan failed', e)
+      setErrorDetail(e instanceof Error ? `${e.name}: ${e.message}` : JSON.stringify(e))
       setStatus('error')
     }
   }
@@ -128,9 +131,11 @@ export default function ContactsPage() {
           Contacts permission was denied — enable it in the phone&apos;s app settings for GupShup to check your contacts.
         </p>
       ) : status === 'error' ? (
-        <p className="text-slate-500 font-sans text-[13.5px] text-center py-16 px-4">
-          Something went wrong reading your contacts. Try again.
-        </p>
+        <div className="text-center py-16 px-4 flex flex-col items-center gap-2">
+          <p className="text-slate-500 font-sans text-[13.5px]">Something went wrong reading your contacts.</p>
+          {errorDetail && <p className="text-red-500 font-sans text-[11.5px] max-w-xs break-words">{errorDetail}</p>}
+          <button onClick={scan} className="mt-2 text-gs-primary font-sans text-[13px] font-semibold cursor-pointer">Try again</button>
+        </div>
       ) : (
         <div className="flex flex-col gap-2">
           {sorted.map((c) => {
