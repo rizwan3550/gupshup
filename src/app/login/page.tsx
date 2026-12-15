@@ -47,8 +47,8 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-6 gap-6">
       <div className="text-center">
-        <h1 className="text-2xl font-bold text-gs-primary-dark mb-1">GupShup</h1>
-        <p className="text-slate-500 text-[14px]">Log in with your portal account</p>
+        <h1 className="text-2xl font-bold text-gs-text mb-1">GupShup</h1>
+        <p className="text-gs-text-muted text-[14px]">Log in with your portal account</p>
       </div>
 
       <form onSubmit={submit} className="w-full max-w-xs flex flex-col gap-3">
@@ -58,14 +58,14 @@ export default function LoginPage() {
           placeholder="Username"
           autoCapitalize="none"
           autoCorrect="off"
-          className="border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] outline-none focus:border-gs-primary"
+          className="bg-gs-surface-2 text-gs-text border border-gs-border rounded-xl px-4 py-2.5 text-[14px] outline-none focus:border-gs-primary"
         />
         <input
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           type="password"
           placeholder="Password"
-          className="border border-slate-200 rounded-xl px-4 py-2.5 text-[14px] outline-none focus:border-gs-primary"
+          className="bg-gs-surface-2 text-gs-text border border-gs-border rounded-xl px-4 py-2.5 text-[14px] outline-none focus:border-gs-primary"
         />
         {error && <p className="text-red-600 text-[12.5px]">{error}</p>}
         <button
@@ -77,7 +77,7 @@ export default function LoginPage() {
         </button>
       </form>
 
-      <a href={PORTAL_URL} target="_blank" rel="noreferrer" className="text-[12.5px] text-slate-500 underline">
+      <a href={PORTAL_URL} target="_blank" rel="noreferrer" className="text-[12.5px] text-gs-text-muted underline">
         Forgot password or need an account? Open the portal
       </a>
     </div>

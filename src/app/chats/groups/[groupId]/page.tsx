@@ -40,18 +40,18 @@ export default function GroupThreadPage() {
   }, [userLoading, myId, groupId])
 
   if (loading || userLoading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-slate-500 px-6 text-center">You need an account to use Groups.</div>
-  if (denied) return <div className="min-h-screen flex items-center justify-center text-slate-500 px-6 text-center">This group isn't available.</div>
+  if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to use Groups.</div>
+  if (denied) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">This group isn't available.</div>
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
       <div className="flex items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3 min-w-0">
-          <Link href="/chats/groups" className="text-slate-500 hover:text-slate-700 shrink-0"><ArrowLeft size={20} /></Link>
+          <Link href="/" className="text-gs-text-muted hover:text-gs-text shrink-0"><ArrowLeft size={20} /></Link>
           <Avatar url={avatarUrl} name={name} size={34} />
-          <h1 className="font-bold text-slate-800 truncate">{name}</h1>
+          <h1 className="font-bold text-gs-text truncate">{name}</h1>
         </div>
-        <Link href={`/chats/groups/${groupId}/info`} className="text-slate-400 hover:text-slate-600 shrink-0"><Settings size={19} /></Link>
+        <Link href={`/chats/groups/${groupId}/info`} className="text-gs-text-muted hover:text-gs-text shrink-0"><Settings size={19} /></Link>
       </div>
       <ChatThread
         groupId={groupId}

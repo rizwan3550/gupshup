@@ -42,7 +42,7 @@ export default function ContactsPage() {
   }
 
   if (userLoading || isNative === null) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-slate-500 px-6 text-center">You need an account to use Contacts.</div>
+  if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to use Contacts.</div>
 
   const sorted = [...contacts].sort((a, b) => {
     const am = matchByContact.has(a.id), bm = matchByContact.has(b.id)
@@ -53,19 +53,19 @@ export default function ContactsPage() {
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4">
       <div className="flex items-center gap-3 mb-4">
-        <Link href="/" className="text-slate-500 hover:text-slate-700"><ArrowLeft size={20} /></Link>
+        <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
         <Users size={18} className="text-gs-primary" />
-        <h1 className="font-bold text-slate-800">Contacts</h1>
+        <h1 className="font-bold text-gs-text">Contacts</h1>
       </div>
 
       {!isNative ? (
-        <p className="text-slate-500 font-sans text-[13.5px] text-center py-16 px-4">
+        <p className="text-gs-text-muted font-sans text-[13.5px] text-center py-16 px-4">
           Checking your contacts against GupShup needs the installed app (not just the browser) —
           install it from the home screen, then come back here.
         </p>
       ) : status === 'idle' ? (
         <div className="text-center py-16 px-4 flex flex-col items-center gap-3">
-          <p className="text-slate-500 font-sans text-[13.5px] max-w-xs">
+          <p className="text-gs-text-muted font-sans text-[13.5px] max-w-xs">
             GupShup can check your phone contacts and show which ones already have a village account —
             nothing is uploaded or stored, your numbers are only ever checked, never saved anywhere.
           </p>
@@ -76,12 +76,12 @@ export default function ContactsPage() {
       ) : status === 'asking' || status === 'loading' ? (
         <div className="py-16 flex justify-center"><LoadingDots /></div>
       ) : status === 'denied' ? (
-        <p className="text-slate-500 font-sans text-[13.5px] text-center py-16 px-4">
+        <p className="text-gs-text-muted font-sans text-[13.5px] text-center py-16 px-4">
           Contacts permission was denied — enable it in the phone&apos;s app settings for GupShup to check your contacts.
         </p>
       ) : status === 'error' ? (
         <div className="text-center py-16 px-4 flex flex-col items-center gap-2">
-          <p className="text-slate-500 font-sans text-[13.5px]">Something went wrong reading your contacts.</p>
+          <p className="text-gs-text-muted font-sans text-[13.5px]">Something went wrong reading your contacts.</p>
           {errorDetail && <p className="text-red-500 font-sans text-[11.5px] max-w-xs break-words">{errorDetail}</p>}
           <button onClick={scan} className="mt-2 text-gs-primary font-sans text-[13px] font-semibold cursor-pointer">Try again</button>
         </div>
@@ -90,12 +90,12 @@ export default function ContactsPage() {
           {sorted.map((c) => {
             const match = matchByContact.get(c.id)
             return (
-              <div key={c.id} className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-4">
+              <div key={c.id} className="flex items-center justify-between gap-3 bg-gs-surface border border-gs-border rounded-2xl p-4">
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar url={match?.avatar_url} name={c.name} size={38} />
                   <div className="min-w-0">
-                    <p className="font-semibold text-slate-800 truncate">{c.name}</p>
-                    <p className="text-[12.5px] text-slate-500 truncate">{c.phones[0]}</p>
+                    <p className="font-semibold text-gs-text truncate">{c.name}</p>
+                    <p className="text-[12.5px] text-gs-text-muted truncate">{c.phones[0]}</p>
                   </div>
                 </div>
                 {match ? (

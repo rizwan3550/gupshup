@@ -23,15 +23,15 @@ export default function VillageChatPage() {
   }, [portalUserId, userLoading])
 
   if (loading || userLoading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn || !portalUserId) return <div className="min-h-screen flex items-center justify-center text-slate-500 px-6 text-center">You need a portal account for Village Chat.</div>
+  if (!loggedIn || !portalUserId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need a portal account for Village Chat.</div>
   if (!groupId) return null
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
       <div className="flex items-center gap-3 mb-4">
-        <Link href="/" className="text-slate-500 hover:text-slate-700"><ArrowLeft size={20} /></Link>
+        <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
         <MessageCircle size={18} className="text-gs-primary" />
-        <h1 className="font-bold text-slate-800">Village Chat</h1>
+        <h1 className="font-bold text-gs-text">Village Chat</h1>
       </div>
       <ChatThread
         groupId={groupId}

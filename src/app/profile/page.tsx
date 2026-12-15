@@ -48,25 +48,25 @@ export default function ProfilePage() {
   }
 
   if (loading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-slate-500 px-6 text-center">You need an account to use GupShup.</div>
+  if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to use GupShup.</div>
 
   return (
     <div className="min-h-screen max-w-md mx-auto px-5 py-4">
       <div className="flex items-center gap-3 mb-8">
-        <Link href="/" className="text-slate-500 hover:text-slate-700"><ArrowLeft size={20} /></Link>
-        <h1 className="font-bold text-slate-800">My Profile</h1>
+        <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
+        <h1 className="font-bold text-gs-text">My Profile</h1>
       </div>
 
       <div className="flex flex-col items-center gap-4">
         <button onClick={pick} disabled={uploading} className="relative cursor-pointer disabled:opacity-60" title="Change photo">
           <Avatar url={displayUrl} name={myName} size={112} />
-          <span className="absolute bottom-0 right-0 bg-gs-primary text-white rounded-full w-8 h-8 flex items-center justify-center border-2 border-white">
+          <span className="absolute bottom-0 right-0 bg-gs-primary text-white rounded-full w-8 h-8 flex items-center justify-center border-2 border-gs-bg">
             <Camera size={15} />
           </span>
         </button>
         <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={onChosen} />
-        <p className="font-semibold text-slate-800 text-[16px]">{myName ?? 'You'}</p>
-        <p className="text-[13px] text-slate-500 font-sans text-center max-w-xs">
+        <p className="font-semibold text-gs-text text-[16px]">{myName ?? 'You'}</p>
+        <p className="text-[13px] text-gs-text-muted font-sans text-center max-w-xs">
           {uploading ? 'Uploading…' : 'Tap your photo to change it — it shows up next to your name everywhere in GupShup.'}
         </p>
       </div>

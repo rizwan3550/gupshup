@@ -1,22 +1,32 @@
 @import "tailwindcss";
 
+/* WhatsApp-dark palette. Intentionally the only theme (not light/dark
+   adaptive) -- matching real WhatsApp's own dark mode, which this app is
+   deliberately cloning. gs-primary is kept from the original brand teal;
+   it already sits close to WhatsApp's own accent green. */
 @theme {
   --color-gs-primary: #0f9d8f;
   --color-gs-primary-dark: #0b7d72;
-  --color-gs-bg: #f4f7f6;
+  --color-gs-bg: #0b141a;
+  --color-gs-surface: #111b21;
+  --color-gs-surface-2: #202c33;
+  --color-gs-border: #2a3942;
+  --color-gs-text: #e9edef;
+  --color-gs-text-muted: #8696a0;
+  --color-gs-bubble-sent: #005c4b;
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 body {
   background: var(--color-gs-bg);
-  color: #1c1b1b;
+  color: var(--color-gs-text);
 }
 
 .input-field {
-  @apply w-full px-4 py-3 bg-white border-2 border-[#d6dedb] rounded-lg transition-all text-[16px] text-[#1c1b1b];
+  @apply w-full px-4 py-3 bg-gs-surface-2 border-2 border-gs-border rounded-lg transition-all text-[16px] text-gs-text;
 }
 .input-field:focus {
   @apply outline-none;

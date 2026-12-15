@@ -23,15 +23,15 @@ export default function CommitteeChatPage() {
   }, [committeeAdminId, userLoading])
 
   if (loading || userLoading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn || !committeeAdminId) return <div className="min-h-screen flex items-center justify-center text-slate-500 px-6 text-center">Your account isn't linked to the committee workspace — ask an admin to send you an invite.</div>
+  if (!loggedIn || !committeeAdminId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">Your account isn't linked to the committee workspace — ask an admin to send you an invite.</div>
   if (!groupId) return null
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
       <div className="flex items-center gap-3 mb-4">
-        <Link href="/" className="text-slate-500 hover:text-slate-700"><ArrowLeft size={20} /></Link>
+        <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
         <Users size={18} className="text-gs-primary" />
-        <h1 className="font-bold text-slate-800">Committee Chat</h1>
+        <h1 className="font-bold text-gs-text">Committee Chat</h1>
       </div>
       <ChatThread
         groupId={groupId}

@@ -68,14 +68,14 @@ function AttachmentView({ path, kind, duration, onLoaded }: { path: string; kind
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path])
-  if (!url) return <div className="w-40 h-28 bg-slate-100 rounded-lg animate-pulse" />
+  if (!url) return <div className="w-40 h-28 bg-gs-surface-2 rounded-lg animate-pulse" />
   if (kind === 'image') {
     return <img src={url} alt="" onLoad={onLoaded} className="max-w-[240px] max-h-[320px] rounded-lg object-cover" />
   }
   return (
     <div className="flex items-center gap-2">
       <audio controls src={url} className="h-9" style={{ maxWidth: 220 }} />
-      {duration != null && <span className="text-[11px] text-slate-400 font-sans">{Math.round(duration)}s</span>}
+      {duration != null && <span className="text-[11px] text-gs-text-muted font-sans">{Math.round(duration)}s</span>}
     </div>
   )
 }
@@ -319,21 +319,21 @@ export default function ChatThread({
     setMuted((cur) => cur.filter((x) => x.key !== m.key))
   }
 
-  if (loading) return <div className="text-center py-16 text-slate-500 font-sans text-[14px]">Loading…</div>
+  if (loading) return <div className="text-center py-16 text-gs-text-muted font-sans text-[14px]">Loading…</div>
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
       {canModerate && (
         <div className="flex justify-end mb-2">
-          <button onClick={openMuted} className="flex items-center gap-1.5 text-[12px] font-sans text-slate-500 hover:text-slate-700 cursor-pointer">
+          <button onClick={openMuted} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
             <Users size={13} /> Muted members
           </button>
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto bg-white border border-slate-200 rounded-2xl p-4 flex flex-col gap-3 mb-3">
+      <div className="flex-1 overflow-y-auto bg-gs-surface border border-gs-border rounded-2xl p-4 flex flex-col gap-3 mb-3">
         {messages.length === 0 ? (
-          <p className="text-center text-slate-400 font-sans text-[13.5px] py-8">{emptyText}</p>
+          <p className="text-center text-gs-text-muted font-sans text-[13.5px] py-8">{emptyText}</p>
         ) : messages.map((m) => {
           const mine = myId != null && isMine(m, myId)
           const canDeleteThis = !m.is_deleted && (mine || canModerate)
@@ -341,24 +341,24 @@ export default function ChatThread({
             <div key={m.id} className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
               <div className={`flex items-center gap-1.5 mb-0.5 ${mine ? 'flex-row-reverse' : 'flex-row'}`}>
                 <Avatar url={m.sender_avatar_url} name={m.sender_name} size={18} />
-                <span className="text-[11.5px] text-slate-400 font-sans">{m.sender_name ?? '—'} · {timeLabel(m.created_at)}</span>
+                <span className="text-[11.5px] text-gs-text-muted font-sans">{m.sender_name ?? '—'} · {timeLabel(m.created_at)}</span>
               </div>
 
               {m.reply_to_message_id && !m.is_deleted && (
-                <div className={`text-[11.5px] font-sans px-2.5 py-1 mb-0.5 rounded-lg border-l-2 max-w-[75%] truncate ${mine ? 'border-white/60 bg-white/10 text-white/80' : 'border-slate-300 bg-slate-50 text-slate-500'}`}>
+                <div className={`text-[11.5px] font-sans px-2.5 py-1 mb-0.5 rounded-lg border-l-2 max-w-[75%] truncate ${mine ? 'border-white/60 bg-white/10 text-white/80' : 'border-gs-border bg-gs-surface-2 text-gs-text-muted'}`}>
                   <span className="font-semibold">{m.reply_to_sender_name ?? '—'}: </span>{m.reply_to_body}
                 </div>
               )}
 
               <div className="flex items-center gap-1.5 max-w-[85%]">
                 {mine && canPost && !m.is_deleted && (
-                  <button onClick={() => setReplyingTo(m)} title="Reply" className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-600 transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
+                  <button onClick={() => setReplyingTo(m)} title="Reply" className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-gs-text transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
                 )}
                 {mine && canDeleteThis && (
-                  <button onClick={() => remove(m.id)} className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
+                  <button onClick={() => remove(m.id)} className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
                 )}
                 <div className={`rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words ${m.kind === 'text' ? 'px-3.5 py-2' : 'p-1.5'} ${
-                  m.is_deleted ? 'bg-transparent border border-dashed border-slate-300 text-slate-400 italic px-3.5 py-2' : mine ? `${accentBg} text-white` : 'bg-slate-100 text-slate-800'
+                  m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2' : mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'
                 }`}>
                   {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine) : (
                     <div className="flex flex-col gap-1">
@@ -368,13 +368,13 @@ export default function ChatThread({
                   )}
                 </div>
                 {!mine && canPost && !m.is_deleted && (
-                  <button onClick={() => setReplyingTo(m)} title="Reply" className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-600 transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
+                  <button onClick={() => setReplyingTo(m)} title="Reply" className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-gs-text transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
                 )}
                 {!mine && canDeleteThis && (
-                  <button onClick={() => remove(m.id)} title="Delete (moderation)" className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
+                  <button onClick={() => remove(m.id)} title="Delete (moderation)" className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
                 )}
                 {!mine && canModerate && !m.is_deleted && (
-                  <button onClick={() => muteSender(m)} title="Mute this person" className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-amber-600 transition-opacity cursor-pointer shrink-0"><ShieldOff size={13} /></button>
+                  <button onClick={() => muteSender(m)} title="Mute this person" className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-amber-600 transition-opacity cursor-pointer shrink-0"><ShieldOff size={13} /></button>
                 )}
               </div>
 
@@ -382,15 +382,15 @@ export default function ChatThread({
                 <div className="flex items-center gap-1 mt-1 flex-wrap">
                   {(m.reactions ?? []).map((r) => (
                     <button key={r.emoji} onClick={() => react(m.id, r.emoji)}
-                      className={`text-[12px] font-sans px-1.5 py-0.5 rounded-full border cursor-pointer ${r.reacted_by_me ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
+                      className={`text-[12px] font-sans px-1.5 py-0.5 rounded-full border cursor-pointer ${r.reacted_by_me ? 'bg-gs-primary/20 border-gs-primary/50 text-gs-text' : 'bg-gs-surface-2 border-gs-border text-gs-text hover:bg-gs-surface'}`}>
                       {r.emoji} {r.count}
                     </button>
                   ))}
                   {canPost && (
                     <div className="relative">
-                      <button onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)} className="text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"><SmilePlus size={14} /></button>
+                      <button onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-0.5"><SmilePlus size={14} /></button>
                       {pickerFor === m.id && (
-                        <div className="absolute z-10 top-6 left-0 bg-white border border-slate-200 rounded-xl shadow-lg px-2 py-1.5 flex gap-1">
+                        <div className="absolute z-10 top-6 left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg px-2 py-1.5 flex gap-1">
                           {QUICK_EMOJIS.map((e) => (
                             <button key={e} onClick={() => react(m.id, e)} className="text-[16px] hover:scale-125 transition-transform cursor-pointer">{e}</button>
                           ))}
@@ -399,7 +399,7 @@ export default function ChatThread({
                     </div>
                   )}
                   {mine && (
-                    <span className="text-slate-400 ml-0.5" title={m.seen ? 'Seen' : 'Sent'}>
+                    <span className="text-gs-text-muted ml-0.5" title={m.seen ? 'Seen' : 'Sent'}>
                       {m.seen ? <CheckCheck size={13} className="text-sky-500" /> : <Check size={13} />}
                     </span>
                   )}
@@ -412,25 +412,25 @@ export default function ChatThread({
       </div>
 
       {!canPost && (
-        <p className="text-center text-slate-400 font-sans text-[12.5px] py-2">Only admins can send messages in this group</p>
+        <p className="text-center text-gs-text-muted font-sans text-[12.5px] py-2">Only admins can send messages in this group</p>
       )}
 
       {canPost && (
         <>
           {replyingTo && (
-            <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 mb-2">
+            <div className="flex items-center justify-between gap-2 bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2 mb-2">
               <div className="min-w-0">
-                <p className="text-[11px] font-sans font-semibold text-slate-500">Replying to {replyingTo.sender_name ?? '—'}</p>
-                <p className="text-[12.5px] font-sans text-slate-600 truncate">{replyingTo.is_deleted ? '[message deleted]' : replyingTo.body || (replyingTo.kind === 'image' ? 'Photo' : 'Voice message')}</p>
+                <p className="text-[11px] font-sans font-semibold text-gs-text-muted">Replying to {replyingTo.sender_name ?? '—'}</p>
+                <p className="text-[12.5px] font-sans text-gs-text truncate">{replyingTo.is_deleted ? '[message deleted]' : replyingTo.body || (replyingTo.kind === 'image' ? 'Photo' : 'Voice message')}</p>
               </div>
-              <button onClick={() => setReplyingTo(null)} className="shrink-0 text-slate-400 hover:text-slate-600 cursor-pointer"><X size={16} /></button>
+              <button onClick={() => setReplyingTo(null)} className="shrink-0 text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={16} /></button>
             </div>
           )}
           <div className="flex gap-2 items-center relative">
             {mentionQuery !== null && mentionResults.length > 0 && (
-              <div className="absolute bottom-[calc(100%+6px)] left-0 bg-white border border-slate-200 rounded-xl shadow-lg py-1 w-56 max-h-48 overflow-y-auto z-20">
+              <div className="absolute bottom-[calc(100%+6px)] left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-56 max-h-48 overflow-y-auto z-20">
                 {mentionResults.map((opt) => (
-                  <button key={opt.id} onClick={() => selectMention(opt)} className="w-full flex items-center gap-2 text-left px-3 py-1.5 font-sans text-[13px] text-slate-700 hover:bg-slate-50 cursor-pointer">
+                  <button key={opt.id} onClick={() => selectMention(opt)} className="w-full flex items-center gap-2 text-left px-3 py-1.5 font-sans text-[13px] text-gs-text hover:bg-gs-surface-2 cursor-pointer">
                     <Avatar url={opt.avatar_url} name={opt.name} size={20} />
                     {opt.name}
                   </button>
@@ -438,11 +438,11 @@ export default function ChatThread({
               </div>
             )}
             <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={onImageChosen} />
-            <button onClick={pickImage} disabled={sending || recording} className="text-slate-500 hover:text-slate-700 p-2 cursor-pointer disabled:opacity-40" title="Send a photo"><ImageIcon size={18} /></button>
+            <button onClick={pickImage} disabled={sending || recording} className="text-gs-text-muted hover:text-gs-text p-2 cursor-pointer disabled:opacity-40" title="Send a photo"><ImageIcon size={18} /></button>
             {recording ? (
               <button onClick={stopRecording} className="text-red-600 p-2 cursor-pointer animate-pulse" title="Stop recording"><Square size={18} /></button>
             ) : (
-              <button onClick={startRecording} disabled={sending} className="text-slate-500 hover:text-slate-700 p-2 cursor-pointer disabled:opacity-40" title="Record a voice message"><Mic size={18} /></button>
+              <button onClick={startRecording} disabled={sending} className="text-gs-text-muted hover:text-gs-text p-2 cursor-pointer disabled:opacity-40" title="Record a voice message"><Mic size={18} /></button>
             )}
             <input
               value={body}
@@ -462,17 +462,17 @@ export default function ChatThread({
 
       {showMuted && (
         <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4" onClick={() => setShowMuted(false)}>
-          <div className="bg-white rounded-lg p-5 w-full max-w-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-3"><h3 className="font-sans text-[14px] font-bold">Muted members</h3><button onClick={() => setShowMuted(false)} className="cursor-pointer"><X size={18} /></button></div>
+          <div className="bg-gs-surface rounded-lg p-5 w-full max-w-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3"><h3 className="font-sans text-[14px] font-bold text-gs-text">Muted members</h3><button onClick={() => setShowMuted(false)} className="cursor-pointer text-gs-text-muted hover:text-gs-text"><X size={18} /></button></div>
             {muted.length === 0 ? (
-              <p className="font-sans text-[13px] text-slate-500">No one is muted in this chat.</p>
+              <p className="font-sans text-[13px] text-gs-text-muted">No one is muted in this chat.</p>
             ) : (
               <div className="space-y-2">
                 {muted.map((m) => (
-                  <div key={m.key} className="flex items-center justify-between gap-2 border border-slate-200 rounded-lg px-3 py-2">
+                  <div key={m.key} className="flex items-center justify-between gap-2 border border-gs-border rounded-lg px-3 py-2">
                     <div>
-                      <p className="font-sans text-[13px] font-semibold text-slate-800">{m.name ?? '—'}</p>
-                      {m.reason && <p className="font-sans text-[11.5px] text-slate-500">{m.reason}</p>}
+                      <p className="font-sans text-[13px] font-semibold text-gs-text">{m.name ?? '—'}</p>
+                      {m.reason && <p className="font-sans text-[11.5px] text-gs-text-muted">{m.reason}</p>}
                     </div>
                     <button onClick={() => unmute(m)} className="text-[12px] font-sans font-semibold text-gs-primary hover:underline cursor-pointer">Unmute</button>
                   </div>

@@ -45,15 +45,15 @@ export default function DmThreadPage() {
   }, [userLoading, myId, groupId])
 
   if (loading || userLoading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-slate-500 px-6 text-center">You need an account to send messages.</div>
-  if (denied) return <div className="min-h-screen flex items-center justify-center text-slate-500 px-6 text-center">This conversation isn't available.</div>
+  if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to send messages.</div>
+  if (denied) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">This conversation isn't available.</div>
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
       <div className="flex items-center gap-3 mb-4">
-        <Link href="/chats/dm" className="text-slate-500 hover:text-slate-700"><ArrowLeft size={20} /></Link>
+        <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
         <Avatar url={otherAvatarUrl} name={otherName} size={34} />
-        <h1 className="font-bold text-slate-800">{otherName}</h1>
+        <h1 className="font-bold text-gs-text">{otherName}</h1>
       </div>
       <ChatThread
         groupId={groupId}

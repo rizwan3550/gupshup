@@ -25,14 +25,14 @@ export function DownloadAppBanner() {
       <div className="shrink-0 w-9 h-9 rounded-full bg-gs-primary text-white flex items-center justify-center"><Smartphone size={17} /></div>
       {isIos ? (
         <div className="min-w-0 flex-1">
-          <p className="font-sans text-[13px] font-bold text-slate-800">Install GupShup</p>
-          <p className="font-sans text-[11.5px] text-slate-500 leading-relaxed mt-0.5">No app needed — tap Share <Share size={11} className="inline align-[-1px] mx-0.5" /> then &quot;Add to Home Screen&quot;.</p>
+          <p className="font-sans text-[13px] font-bold text-gs-text">Install GupShup</p>
+          <p className="font-sans text-[11.5px] text-gs-text-muted leading-relaxed mt-0.5">No app needed — tap Share <Share size={11} className="inline align-[-1px] mx-0.5" /> then &quot;Add to Home Screen&quot;.</p>
         </div>
       ) : (
         <div className="min-w-0 flex-1 flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <p className="font-sans text-[13px] font-bold text-slate-800">Install GupShup</p>
-            <p className="font-sans text-[11.5px] text-slate-500">Get it as its own app, not just a browser tab</p>
+            <p className="font-sans text-[13px] font-bold text-gs-text">Install GupShup</p>
+            <p className="font-sans text-[11.5px] text-gs-text-muted">Get it as its own app, not just a browser tab</p>
           </div>
           <a href={APK_PROXY_URL} download className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-lg font-sans text-[12px] font-bold cursor-pointer bg-gs-primary text-white">
             <Download size={13} /> Download

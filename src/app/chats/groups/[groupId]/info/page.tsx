@@ -169,7 +169,7 @@ export default function GroupInfoPage() {
     try {
       const { error } = await supabase.rpc('leave_chat_group', { p_group_id: groupId })
       if (error) throw error
-      router.push('/chats/groups')
+      router.push('/')
     } catch (e) {
       toast.error(friendlyError(e))
       setBusy(false)
@@ -182,7 +182,7 @@ export default function GroupInfoPage() {
     try {
       const { error } = await supabase.rpc('delete_chat_group', { p_group_id: groupId })
       if (error) throw error
-      router.push('/chats/groups')
+      router.push('/')
     } catch (e) {
       toast.error(friendlyError(e))
       setBusy(false)
@@ -190,20 +190,20 @@ export default function GroupInfoPage() {
   }
 
   if (loading || userLoading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-slate-500 px-6 text-center">You need an account to use Groups.</div>
+  if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to use Groups.</div>
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4">
       <div className="flex items-center gap-3 mb-4">
-        <Link href={`/chats/groups/${groupId}`} className="text-slate-500 hover:text-slate-700"><ArrowLeft size={20} /></Link>
-        <h1 className="font-bold text-slate-800">Group info</h1>
+        <Link href={`/chats/groups/${groupId}`} className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
+        <h1 className="font-bold text-gs-text">Group info</h1>
       </div>
 
       <div className="flex flex-col items-center gap-2 mb-4">
         {iAmAdmin ? (
           <button onClick={pickAvatar} disabled={uploadingAvatar} className="relative cursor-pointer disabled:opacity-60" title="Change group photo">
             <Avatar url={avatarUrl} name={name} size={88} />
-            <span className="absolute bottom-0 right-0 bg-gs-primary text-white rounded-full w-7 h-7 flex items-center justify-center border-2 border-white">
+            <span className="absolute bottom-0 right-0 bg-gs-primary text-white rounded-full w-7 h-7 flex items-center justify-center border-2 border-gs-bg">
               <Camera size={13} />
             </span>
           </button>
@@ -211,10 +211,10 @@ export default function GroupInfoPage() {
           <Avatar url={avatarUrl} name={name} size={88} />
         )}
         <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={onAvatarChosen} />
-        {uploadingAvatar && <p className="text-[12px] text-slate-400 font-sans">Uploading…</p>}
+        {uploadingAvatar && <p className="text-[12px] text-gs-text-muted font-sans">Uploading…</p>}
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 mb-4">
+      <div className="bg-gs-surface border border-gs-border rounded-2xl p-4 mb-4">
         {editingName ? (
           <div className="flex items-center gap-2">
             <input
@@ -222,22 +222,22 @@ export default function GroupInfoPage() {
               value={nameDraft}
               onChange={(e) => setNameDraft(e.target.value)}
               maxLength={100}
-              className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-[14px] font-sans outline-none focus:border-gs-primary"
+              className="flex-1 bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2 text-[14px] font-sans outline-none focus:border-gs-primary"
             />
             <button onClick={saveName} disabled={busy} className="text-gs-primary cursor-pointer disabled:opacity-50"><Check size={18} /></button>
-            <button onClick={() => { setEditingName(false); setNameDraft(name) }} className="text-slate-400 cursor-pointer"><X size={18} /></button>
+            <button onClick={() => { setEditingName(false); setNameDraft(name) }} className="text-gs-text-muted cursor-pointer"><X size={18} /></button>
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">
-            <p className="font-semibold text-slate-800 truncate">{name}</p>
+            <p className="font-semibold text-gs-text truncate">{name}</p>
             {iAmAdmin && (
-              <button onClick={() => setEditingName(true)} className="text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"><Pencil size={16} /></button>
+              <button onClick={() => setEditingName(true)} className="text-gs-text-muted hover:text-gs-text cursor-pointer shrink-0"><Pencil size={16} /></button>
             )}
           </div>
         )}
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 mb-4">
+      <div className="bg-gs-surface border border-gs-border rounded-2xl p-4 mb-4">
         {editingDescription ? (
           <div className="flex flex-col gap-2">
             <textarea
@@ -247,20 +247,20 @@ export default function GroupInfoPage() {
               maxLength={500}
               rows={3}
               placeholder="Add a group description…"
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-[13.5px] font-sans outline-none focus:border-gs-primary resize-none"
+              className="w-full bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2 text-[13.5px] font-sans outline-none focus:border-gs-primary resize-none"
             />
             <div className="flex items-center justify-end gap-2">
-              <button onClick={() => { setEditingDescription(false); setDescriptionDraft(description ?? '') }} className="text-slate-400 cursor-pointer"><X size={18} /></button>
+              <button onClick={() => { setEditingDescription(false); setDescriptionDraft(description ?? '') }} className="text-gs-text-muted cursor-pointer"><X size={18} /></button>
               <button onClick={saveDescription} disabled={busy} className="text-gs-primary cursor-pointer disabled:opacity-50"><Check size={18} /></button>
             </div>
           </div>
         ) : (
           <div className="flex items-start justify-between gap-2">
-            <p className={`text-[13.5px] font-sans ${description ? 'text-slate-600' : 'text-slate-400 italic'}`}>
+            <p className={`text-[13.5px] font-sans ${description ? 'text-gs-text' : 'text-gs-text-muted italic'}`}>
               {description ?? (iAmAdmin ? 'Add a group description…' : 'No description')}
             </p>
             {iAmAdmin && (
-              <button onClick={() => setEditingDescription(true)} className="text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"><Pencil size={16} /></button>
+              <button onClick={() => setEditingDescription(true)} className="text-gs-text-muted hover:text-gs-text cursor-pointer shrink-0"><Pencil size={16} /></button>
             )}
           </div>
         )}
@@ -270,19 +270,19 @@ export default function GroupInfoPage() {
         <button
           onClick={togglePostingMode}
           disabled={togglingPosting}
-          className="w-full flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl p-4 mb-4 cursor-pointer disabled:opacity-60"
+          className="w-full flex items-center justify-between gap-2 bg-gs-surface border border-gs-border rounded-2xl p-4 mb-4 cursor-pointer disabled:opacity-60"
         >
-          <span className="flex items-center gap-2.5 text-[13.5px] font-sans font-semibold text-slate-700">
-            <ShieldCheck size={16} className="text-slate-400" /> Only admins can send messages
+          <span className="flex items-center gap-2.5 text-[13.5px] font-sans font-semibold text-gs-text">
+            <ShieldCheck size={16} className="text-gs-text-muted" /> Only admins can send messages
           </span>
-          <span className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${adminOnlyPosting ? 'bg-gs-primary' : 'bg-slate-200'}`}>
+          <span className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${adminOnlyPosting ? 'bg-gs-primary' : 'bg-gs-surface-2'}`}>
             <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${adminOnlyPosting ? 'translate-x-5' : 'translate-x-1'}`} />
           </span>
         </button>
       )}
 
       <div className="flex items-center justify-between mb-2 px-1">
-        <p className="text-[13px] font-sans font-semibold text-slate-500">{members.length} members</p>
+        <p className="text-[13px] font-sans font-semibold text-gs-text-muted">{members.length} members</p>
         {iAmAdmin && (
           <button onClick={() => setShowAdd(true)} className="flex items-center gap-1 text-[13px] font-sans font-semibold text-gs-primary cursor-pointer">
             <UserPlus size={15} /> Add
@@ -295,15 +295,15 @@ export default function GroupInfoPage() {
           const key = `${m.portal_user_id ?? ''}-${m.admin_user_id ?? ''}`
           const mine = isMine(m)
           return (
-            <div key={key} className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3.5">
+            <div key={key} className="flex items-center justify-between gap-3 bg-gs-surface border border-gs-border rounded-2xl p-3.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Avatar url={m.avatar_url} name={m.name} size={32} />
-                <p className="font-sans text-[14px] text-slate-800 truncate">{m.name}{mine ? ' (you)' : ''}</p>
+                <p className="font-sans text-[14px] text-gs-text truncate">{m.name}{mine ? ' (you)' : ''}</p>
                 {m.is_admin && <Crown size={14} className="text-amber-500 shrink-0" />}
               </div>
               {iAmAdmin && !mine && (
                 <div className="flex items-center gap-3 shrink-0">
-                  <button onClick={() => toggleAdmin(m)} disabled={busy} className="text-[11.5px] font-sans font-semibold text-slate-500 hover:text-slate-700 cursor-pointer disabled:opacity-50">
+                  <button onClick={() => toggleAdmin(m)} disabled={busy} className="text-[11.5px] font-sans font-semibold text-gs-text-muted hover:text-gs-text cursor-pointer disabled:opacity-50">
                     {m.is_admin ? 'Dismiss as admin' : 'Make admin'}
                   </button>
                   <button onClick={() => removeMember(m)} disabled={busy} className="text-red-400 hover:text-red-600 cursor-pointer disabled:opacity-50"><UserMinus size={16} /></button>
@@ -315,7 +315,7 @@ export default function GroupInfoPage() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <button onClick={leaveGroup} disabled={busy} className="flex items-center gap-2 text-[14px] font-sans font-semibold text-slate-600 px-1 py-2 cursor-pointer disabled:opacity-50">
+        <button onClick={leaveGroup} disabled={busy} className="flex items-center gap-2 text-[14px] font-sans font-semibold text-gs-text px-1 py-2 cursor-pointer disabled:opacity-50">
           <LogOut size={16} /> Leave group
         </button>
         {iAmAdmin && (
