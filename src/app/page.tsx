@@ -5,8 +5,6 @@ import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { DownloadAppBanner } from '@/components/DownloadAppBanner'
 
-const PORTAL_LOGIN_URL = 'https://www.dhabpari.com/portal/login'
-
 export default function HomePage() {
   const { loading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
 
@@ -18,10 +16,12 @@ export default function HomePage() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center gap-4">
         <h1 className="text-2xl font-bold text-gs-primary-dark">GupShup</h1>
-        <p className="text-slate-500 max-w-xs">Log in to the Dhab Pari portal first, then come back here — you'll already be signed in.</p>
-        <a href={PORTAL_LOGIN_URL} className="flex items-center gap-2 bg-gs-primary text-white px-5 py-2.5 rounded-xl font-semibold">
-          <LogIn size={16} /> Go to portal login
-        </a>
+        <p className="text-slate-500 max-w-xs">
+          Already logged into the Dhab Pari portal in this same browser? Refresh this page. Otherwise, log in below.
+        </p>
+        <Link href="/login" className="flex items-center gap-2 bg-gs-primary text-white px-5 py-2.5 rounded-xl font-semibold">
+          <LogIn size={16} /> Log in
+        </Link>
       </div>
     )
   }
