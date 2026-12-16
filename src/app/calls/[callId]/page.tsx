@@ -23,6 +23,25 @@ interface CallRow {
 
 const ENDED_STATUSES = new Set(['declined', 'ended', 'missed', 'failed'])
 
+// Classic dual-tone ringback burst, repeated like a real phone ring while
+// the caller waits -- the caller previously heard nothing at all here.
+function playRingback(ctx: AudioContext) {
+  const start = ctx.currentTime
+  for (const offset of [0, 0.4]) {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.frequency.value = 440
+    osc.type = 'sine'
+    gain.gain.setValueAtTime(0, start + offset)
+    gain.gain.linearRampToValueAtTime(0.2, start + offset + 0.02)
+    gain.gain.linearRampToValueAtTime(0, start + offset + 0.38)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(start + offset)
+    osc.stop(start + offset + 0.4)
+  }
+}
+
 function formatDuration(totalSeconds: number) {
   const m = Math.floor(totalSeconds / 60)
   const s = totalSeconds % 60
@@ -114,6 +133,14 @@ export default function CallPage() {
     }, 1000)
     return () => clearInterval(iv)
   }, [call?.status])
+
+  useEffect(() => {
+    if (!isCaller || call?.status !== 'ringing') return
+    const ctx = new AudioContext()
+    playRingback(ctx)
+    const iv = setInterval(() => playRingback(ctx), 3000)
+    return () => { clearInterval(iv); ctx.close() }
+  }, [isCaller, call?.status])
 
   useEffect(() => {
     if (!call || endedRef.current) return
