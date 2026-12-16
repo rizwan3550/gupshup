@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil } from 'lucide-react'
+import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -38,15 +38,22 @@ interface Message {
 interface MutedMember { key: string; portal_user_id: string | null; admin_user_id: string | null; name: string | null; reason: string | null }
 interface MemberOption { id: string; name: string; is_portal: boolean; avatar_url: string | null }
 
-function renderBody(body: string, mentions: MentionTag[] | null, mine: boolean) {
-  if (!mentions || mentions.length === 0) return body
-  const names = mentions.map((m) => m.name).filter(Boolean).sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  if (names.length === 0) return body
-  const re = new RegExp(`(@(?:${names.join('|')}))`, 'g')
-  const parts = body.split(re)
-  return parts.map((part, i) => part.startsWith('@') && names.some((n) => `@${n}` === part)
-    ? <span key={i} className={`font-semibold ${mine ? 'text-white' : 'text-gs-primary'}`}>{part}</span>
-    : <span key={i}>{part}</span>)
+function renderBody(body: string, mentions: MentionTag[] | null, mine: boolean, highlight?: string) {
+  const names = (mentions ?? []).map((m) => m.name).filter(Boolean).sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const mentionRe = names.length ? new RegExp(`(@(?:${names.join('|')}))`, 'g') : null
+  const segments = mentionRe ? body.split(mentionRe) : [body]
+  const highlightRe = highlight?.trim() ? new RegExp(`(${highlight.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi') : null
+
+  return segments.map((seg, i) => {
+    if (mentionRe && seg.startsWith('@') && names.some((n) => `@${n}` === seg)) {
+      return <span key={i} className={`font-semibold ${mine ? 'text-white' : 'text-gs-primary'}`}>{seg}</span>
+    }
+    if (!highlightRe) return <span key={i}>{seg}</span>
+    const hlParts = seg.split(highlightRe)
+    return <span key={i}>{hlParts.map((p, j) => j % 2 === 1
+      ? <mark key={j} className="bg-yellow-300/80 text-black rounded-sm px-0.5">{p}</mark>
+      : p)}</span>
+  })
 }
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '🙏', '👏']
@@ -229,6 +236,10 @@ export default function ChatThread({
   const longPressFiredRef = useRef(false)
   const [threadMuted, setThreadMuted] = useState(false)
   const [muteMenuOpen, setMuteMenuOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchMatchIndex, setSearchMatchIndex] = useState(0)
+  const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const [typingIds, setTypingIds] = useState<Set<string>>(new Set())
   const typingTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
   const channelRef = useRef<RealtimeChannel | null>(null)
@@ -635,6 +646,22 @@ export default function ChatThread({
     .map((id) => [...messages].reverse().find((m) => m.sender_portal_user_id === id || m.sender_admin_user_id === id)?.sender_name)
     .filter((n): n is string => !!n)
 
+  const searchMatches = searchQuery.trim()
+    ? messages.filter((m) => !m.is_deleted && m.kind === 'text' && m.body.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+    : []
+  const goToMatch = (index: number) => {
+    if (searchMatches.length === 0) return
+    const clamped = ((index % searchMatches.length) + searchMatches.length) % searchMatches.length
+    setSearchMatchIndex(clamped)
+    messageRefs.current.get(searchMatches[clamped].id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+  const closeSearch = () => { setSearchOpen(false); setSearchQuery(''); setSearchMatchIndex(0) }
+
+  useEffect(() => {
+    if (searchQuery.trim()) goToMatch(0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery])
+
   if (loading) return <div className="text-center py-16 text-gs-text-muted font-sans text-[14px]">Loading…</div>
 
   return (
@@ -662,31 +689,58 @@ export default function ChatThread({
         />
       )}
 
-      <div className="flex justify-between items-center mb-2">
-        <div className="relative">
-          <button onClick={() => setMuteMenuOpen((o) => !o)} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
-            {threadMuted ? <BellOff size={13} /> : <Bell size={13} />} {threadMuted ? 'Muted' : 'Mute notifications'}
-          </button>
-          {muteMenuOpen && (
-            <div className="absolute z-20 top-6 left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-40">
-              {threadMuted ? (
-                <button onClick={() => { unmuteThread(); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Unmute</button>
-              ) : (
-                <>
-                  <button onClick={() => { muteThread('8h'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">8 hours</button>
-                  <button onClick={() => { muteThread('1week'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">1 week</button>
-                  <button onClick={() => { muteThread('always'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Always</button>
-                </>
-              )}
-            </div>
+      {searchOpen ? (
+        <div className="flex items-center gap-2 mb-2">
+          <SearchIcon size={15} className="text-gs-text-muted shrink-0" />
+          <input
+            autoFocus
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') goToMatch(e.shiftKey ? searchMatchIndex - 1 : searchMatchIndex + 1) }}
+            placeholder="Search in this chat…"
+            className="flex-1 bg-gs-surface-2 text-gs-text placeholder:text-gs-text-muted rounded-full px-3.5 py-1.5 text-[13.5px] outline-none"
+          />
+          {searchQuery.trim() && (
+            <span className="shrink-0 text-[11.5px] font-sans text-gs-text-muted tabular-nums">
+              {searchMatches.length ? `${searchMatchIndex + 1}/${searchMatches.length}` : '0/0'}
+            </span>
           )}
+          <button onClick={() => goToMatch(searchMatchIndex - 1)} disabled={!searchMatches.length} className="shrink-0 text-gs-text-muted hover:text-gs-text disabled:opacity-30 cursor-pointer"><ChevronUp size={18} /></button>
+          <button onClick={() => goToMatch(searchMatchIndex + 1)} disabled={!searchMatches.length} className="shrink-0 text-gs-text-muted hover:text-gs-text disabled:opacity-30 cursor-pointer"><ChevronDown size={18} /></button>
+          <button onClick={closeSearch} className="shrink-0 text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={18} /></button>
         </div>
-        {canModerate && (
-          <button onClick={openMuted} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
-            <Users size={13} /> Muted members
-          </button>
-        )}
-      </div>
+      ) : (
+        <div className="flex justify-between items-center mb-2">
+          <div className="relative">
+            <button onClick={() => setMuteMenuOpen((o) => !o)} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
+              {threadMuted ? <BellOff size={13} /> : <Bell size={13} />} {threadMuted ? 'Muted' : 'Mute notifications'}
+            </button>
+            {muteMenuOpen && (
+              <div className="absolute z-20 top-6 left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-40">
+                {threadMuted ? (
+                  <button onClick={() => { unmuteThread(); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Unmute</button>
+                ) : (
+                  <>
+                    <button onClick={() => { muteThread('8h'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">8 hours</button>
+                    <button onClick={() => { muteThread('1week'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">1 week</button>
+                    <button onClick={() => { muteThread('always'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Always</button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <button onClick={() => setSearchOpen(true)} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
+              <SearchIcon size={13} /> Search
+            </button>
+            {canModerate && (
+              <button onClick={openMuted} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
+                <Users size={13} /> Muted members
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <div
         className="flex-1 overflow-y-auto -mx-4 px-4 py-3 flex flex-col gap-3 mb-3"
@@ -701,10 +755,12 @@ export default function ChatThread({
         ) : messages.map((m) => {
           const mine = myId != null && isMine(m, myId)
           const isSelected = selectedIds.has(m.id)
+          const isCurrentSearchMatch = searchMatches.length > 0 && searchMatches[searchMatchIndex]?.id === m.id
           return (
             <div
               key={m.id}
-              className={`group flex flex-col ${mine ? 'items-end' : 'items-start'} -mx-4 px-4 py-0.5 ${isSelected ? 'bg-gs-primary/15' : ''}`}
+              ref={(el) => { if (el) messageRefs.current.set(m.id, el); else messageRefs.current.delete(m.id) }}
+              className={`group flex flex-col ${mine ? 'items-end' : 'items-start'} -mx-4 px-4 py-0.5 rounded-lg ${isSelected ? 'bg-gs-primary/15' : isCurrentSearchMatch ? 'bg-yellow-300/10 ring-1 ring-yellow-400/60' : ''}`}
               style={{ WebkitTouchCallout: 'none' }}
               onContextMenu={(e) => e.preventDefault()}
               onPointerDown={() => onBubblePointerDown(m)}
@@ -752,10 +808,10 @@ export default function ChatThread({
                           m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2' : mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'
                         }`
                   }>
-                    {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine) : (
+                    {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine, searchQuery) : (
                       <div className="flex flex-col gap-1">
                         <AttachmentView path={m.attachment_path ?? ''} kind={m.kind} duration={m.attachment_duration_seconds} localPreviewUrl={m.localPreviewUrl} />
-                        {m.body && <span className="px-2 pb-1">{renderBody(m.body, m.mentions, mine)}</span>}
+                        {m.body && <span className="px-2 pb-1">{renderBody(m.body, m.mentions, mine, searchQuery)}</span>}
                       </div>
                     )}
                   </div>
