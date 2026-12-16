@@ -4,6 +4,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck } from 'lucide-react'
 import { toast } from 'sonner'
+import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
 import { Avatar } from '@/components/Avatar'
 
@@ -114,9 +115,13 @@ function AttachmentView({ path, kind, duration, onLoaded }: { path: string; kind
           className="max-w-[240px] max-h-[320px] rounded-lg object-cover cursor-pointer"
         />
         {fullscreen && (
-          <div className="fixed inset-0 bg-black/90 z-[200] flex items-center justify-center p-4" onClick={() => setFullscreen(false)}>
-            <img src={url} alt="" className="max-w-full max-h-full object-contain" />
-            <button onClick={() => setFullscreen(false)} className="absolute top-4 right-4 text-white/90 hover:text-white cursor-pointer" title="Close"><X size={28} /></button>
+          <div className="fixed inset-0 bg-black/90 z-[200]">
+            <TransformWrapper initialScale={1} minScale={1} maxScale={4} doubleClick={{ mode: 'toggle' }} centerOnInit>
+              <TransformComponent wrapperStyle={{ width: '100%', height: '100%' }} contentStyle={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <img src={url} alt="" className="max-w-full max-h-full object-contain" />
+              </TransformComponent>
+            </TransformWrapper>
+            <button onClick={() => setFullscreen(false)} className="absolute top-4 right-4 text-white/90 hover:text-white cursor-pointer z-10" title="Close"><X size={28} /></button>
           </div>
         )}
       </>
