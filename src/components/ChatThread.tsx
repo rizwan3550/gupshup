@@ -74,6 +74,33 @@ function extFor(file: File) {
   return file.type.split('/')[1] ?? 'bin'
 }
 
+// WhatsApp never uploads the original camera file -- it resizes and
+// re-encodes first, which is most of why its photos "just appear" even
+// on slow mobile data: a modern phone photo (3-8MB) shrinks to a few
+// hundred KB with no visible quality loss at chat-bubble/full-screen
+// size. We were uploading the original untouched, so the upload itself
+// (not anything client-side) was the real source of the long wait.
+async function compressImage(file: File): Promise<{ blob: Blob; ext: string }> {
+  try {
+    const bitmap = await createImageBitmap(file)
+    const maxDim = 1600
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height))
+    const width = Math.round(bitmap.width * scale)
+    const height = Math.round(bitmap.height * scale)
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('no 2d context')
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82))
+    if (!blob || blob.size >= file.size) return { blob: file, ext: extFor(file) }
+    return { blob, ext: 'jpg' }
+  } catch {
+    return { blob: file, ext: extFor(file) }
+  }
+}
+
 function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void; localPreviewUrl?: string }) {
   const supabase = createClient()
   const [url, setUrl] = useState<string | null>(null)
@@ -404,8 +431,9 @@ export default function ChatThread({
     const localPreviewUrl = URL.createObjectURL(file)
     setMessages((cur) => [...cur, buildOptimisticMessage(tempId, 'image', '', null, null, replyingTo, localPreviewUrl)])
     try {
-      const path = `${groupId}/${crypto.randomUUID()}.${extFor(file)}`
-      const { error: upErr } = await supabase.storage.from('chat_media').upload(path, file, { contentType: file.type || 'application/octet-stream' })
+      const { blob, ext } = await compressImage(file)
+      const path = `${groupId}/${crypto.randomUUID()}.${ext}`
+      const { error: upErr } = await supabase.storage.from('chat_media').upload(path, blob, { contentType: blob.type || 'image/jpeg' })
       if (upErr) throw upErr
       await send('image', path, null, tempId)
     } catch (e) {
