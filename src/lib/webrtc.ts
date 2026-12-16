@@ -203,7 +203,27 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
     if (!pc || !current) return
     const nextFacing = facingModeRef.current === 'user' ? 'environment' : 'user'
     try {
-      const newStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: nextFacing }, audio: false })
+      let newStream: MediaStream
+      try {
+        // 'exact' actually enforces the switch -- plain facingMode is only
+        // a hint, and some Android WebViews silently keep returning the
+        // same (front) camera for it, which read as "back camera doesn't
+        // work" even though the call itself was fine.
+        newStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: nextFacing } }, audio: false })
+      } catch {
+        // A handful of devices don't honor facingMode at all (throw
+        // OverconstrainedError regardless of value). Fall back to an
+        // explicit deviceId -- every camera reports a real label once
+        // permission has already been granted once this session.
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const videoInputs = devices.filter((d) => d.kind === 'videoinput')
+        const currentDeviceId = current.getVideoTracks()[0]?.getSettings().deviceId
+        const wantBack = nextFacing === 'environment'
+        const candidate = videoInputs.find((d) => d.deviceId !== currentDeviceId && (wantBack ? /back|rear|environment/i.test(d.label) : /front|user|face/i.test(d.label)))
+          ?? videoInputs.find((d) => d.deviceId !== currentDeviceId)
+        if (!candidate) throw new Error('no other camera found')
+        newStream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: candidate.deviceId } }, audio: false })
+      }
       const newTrack = newStream.getVideoTracks()[0]
       if (!newTrack) return
       const sender = pc.getSenders().find((s) => s.track?.kind === 'video')

@@ -171,6 +171,12 @@ export default function CallPage() {
   useEffect(() => {
     if (!isCaller || call?.status !== 'ringing') return
     const ctx = new AudioContext()
+    // A fresh AudioContext can come up 'suspended' here even right after
+    // the tap that started the call -- by the time this effect runs we're
+    // a few async hops past that gesture (RPC round-trip, navigation,
+    // mount), which is enough for some WebViews to not count it as "still
+    // in the same user gesture" and block audio output until resumed.
+    ctx.resume().catch(() => {})
     playRingback(ctx)
     const iv = setInterval(() => playRingback(ctx), 3000)
     return () => { clearInterval(iv); ctx.close() }

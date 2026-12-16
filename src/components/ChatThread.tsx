@@ -497,7 +497,13 @@ const ChatThread = forwardRef<ChatThreadHandle, {
 
   useEffect(() => {
     loadMessages().then(() => setLoading(false))
-    if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId })
+    // supabase-js query/RPC builders are lazy thenables -- the request is
+    // only actually sent once something awaits or .then()s them. This was
+    // a bare expression statement with neither, so it built the request
+    // and threw it away: mark_chat_read has never once fired in
+    // production, which is also why unread badges never cleared for
+    // anyone, not just why read receipts didn't turn blue.
+    if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }).then(() => {})
     supabase.rpc('chat_thread_muted_for_me', { p_group_id: groupId }).then(({ data }) => setThreadMuted(!!data))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId])
@@ -588,7 +594,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       channel = supabase
         .channel(`chat-thread:${groupId}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
-          () => { loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }) })
+          () => { loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }).then(() => {}) })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
           (payload) => {
             const row = payload.new as { id: string; body: string; deleted_at: string | null; edited_at: string | null }
@@ -924,6 +930,14 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     if (longPressTimerRef.current) { clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null }
   }
   const onBubbleClickCapture = (m: Message, e: React.MouseEvent) => {
+    // This fires on the CAPTURE phase, before any descendant's own
+    // handlers -- including the floating quick-react popup rendered
+    // inside this same per-message container. Without this bail-out, a
+    // tap on an emoji in that popup got treated as a plain
+    // toggle-selection tap on the bubble underneath it, and the emoji
+    // button's own onClick never ran at all (capture-phase
+    // stopPropagation below already halted it before it got that far).
+    if ((e.target as HTMLElement).closest('[data-reaction-picker]')) return
     if (longPressFiredRef.current) { longPressFiredRef.current = false; e.preventDefault(); e.stopPropagation(); return }
     if (selecting) { e.preventDefault(); e.stopPropagation(); if (!m.is_deleted) toggleSelect(m.id) }
   }
@@ -1262,9 +1276,9 @@ const ChatThread = forwardRef<ChatThreadHandle, {
               )}
               {pickerFor === m.id && (
                 <div
+                  data-reaction-picker
                   className={`absolute z-30 -top-11 ${mine ? 'right-4' : 'left-4'} bg-gs-surface border border-gs-border rounded-full shadow-lg px-2 py-1.5 flex gap-1.5`}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClickCapture={(e) => e.stopPropagation()}
                 >
                   {QUICK_EMOJIS.map((e) => (
                     <button key={e} onClick={() => react(m.id, e)} className="text-[19px] leading-none hover:scale-125 transition-transform cursor-pointer">{e}</button>

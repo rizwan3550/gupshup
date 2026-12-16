@@ -69,6 +69,16 @@
          Confirmed via a real-device test, not a guess. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Location sharing (ChatThread.tsx calls navigator.geolocation).
+         Without these declared, the OS refuses the permission outright --
+         the WebView's own runtime prompt never even has anything to grant,
+         which is why this failed with "blocked for this app" regardless
+         of in-app settings. COARSE is requested alongside FINE because
+         Android treats them as a single location group at runtime; only
+         declaring FINE still works, but the pair matches how every other
+         app requests this and avoids edge cases on older OS versions. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Contact discovery (@capacitor-community/contacts). Code here only
          ever calls the read methods, but the plugin bundles both
          permission strings under a single "contacts" alias on its native
