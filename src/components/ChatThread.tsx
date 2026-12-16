@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock } from 'lucide-react'
+import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -225,6 +225,8 @@ export default function ChatThread({
   const [showForwardModal, setShowForwardModal] = useState(false)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressFiredRef = useRef(false)
+  const [threadMuted, setThreadMuted] = useState(false)
+  const [muteMenuOpen, setMuteMenuOpen] = useState(false)
   const [typingIds, setTypingIds] = useState<Set<string>>(new Set())
   const typingTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
   const channelRef = useRef<RealtimeChannel | null>(null)
@@ -243,8 +245,22 @@ export default function ChatThread({
   useEffect(() => {
     loadMessages().then(() => setLoading(false))
     if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId })
+    supabase.rpc('chat_thread_muted_for_me', { p_group_id: groupId }).then(({ data }) => setThreadMuted(!!data))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId])
+
+  const muteThread = async (duration: '8h' | '1week' | 'always') => {
+    const { error } = await supabase.rpc('mute_chat_thread', { p_group_id: groupId, p_duration: duration })
+    if (error) { toast.error(friendlyError(error)); return }
+    setThreadMuted(true)
+    toast.success('Notifications muted for this chat')
+  }
+  const unmuteThread = async () => {
+    const { error } = await supabase.rpc('unmute_chat_thread', { p_group_id: groupId })
+    if (error) { toast.error(friendlyError(error)); return }
+    setThreadMuted(false)
+    toast.success('Notifications unmuted')
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -618,13 +634,31 @@ export default function ChatThread({
         />
       )}
 
-      {canModerate && (
-        <div className="flex justify-end mb-2">
+      <div className="flex justify-between items-center mb-2">
+        <div className="relative">
+          <button onClick={() => setMuteMenuOpen((o) => !o)} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
+            {threadMuted ? <BellOff size={13} /> : <Bell size={13} />} {threadMuted ? 'Muted' : 'Mute notifications'}
+          </button>
+          {muteMenuOpen && (
+            <div className="absolute z-20 top-6 left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-40">
+              {threadMuted ? (
+                <button onClick={() => { unmuteThread(); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Unmute</button>
+              ) : (
+                <>
+                  <button onClick={() => { muteThread('8h'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">8 hours</button>
+                  <button onClick={() => { muteThread('1week'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">1 week</button>
+                  <button onClick={() => { muteThread('always'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Always</button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        {canModerate && (
           <button onClick={openMuted} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
             <Users size={13} /> Muted members
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <div
         className="flex-1 overflow-y-auto -mx-4 px-4 py-3 flex flex-col gap-3 mb-3"

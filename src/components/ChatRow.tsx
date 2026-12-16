@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { BellOff } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 
 export interface ChatRowData {
@@ -10,6 +11,7 @@ export interface ChatRowData {
   last_kind: 'text' | 'image' | 'voice' | null
   last_created_at: string | null
   unread: boolean
+  muted: boolean
 }
 
 export function previewFor(c: ChatRowData) {
@@ -53,7 +55,10 @@ export function ChatRow({ chat }: { chat: ChatRowData }) {
         </div>
         <div className="flex items-center justify-between gap-2">
           <p className="text-[13px] text-gs-text-muted truncate">{previewFor(chat)}</p>
-          {chat.unread && <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-gs-primary" />}
+          <span className="shrink-0 flex items-center gap-1.5">
+            {chat.muted && <BellOff size={13} className="text-gs-text-muted" />}
+            {chat.unread && <span className="w-2.5 h-2.5 rounded-full bg-gs-primary" />}
+          </span>
         </div>
       </div>
     </Link>
