@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download } from 'lucide-react'
@@ -37,6 +37,19 @@ interface Message {
 }
 interface MutedMember { key: string; portal_user_id: string | null; admin_user_id: string | null; name: string | null; reason: string | null }
 interface MemberOption { id: string; name: string; is_portal: boolean; avatar_url: string | null }
+
+// Lets a page that puts its own call/overflow icons in a header row (the
+// DM thread) trigger ChatThread's search/media/mute/clear/export actions
+// without duplicating the state and RPCs they depend on.
+export interface ChatThreadHandle {
+  openSearch: () => void
+  openMedia: () => void
+  openMuted: () => void
+  muteThread: (duration: '8h' | '1week' | 'always') => void
+  unmuteThread: () => void
+  clearChat: () => void
+  exportChat: () => void
+}
 
 function renderBody(body: string, mentions: MentionTag[] | null, mine: boolean, highlight?: string) {
   const names = (mentions ?? []).map((m) => m.name).filter(Boolean).sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
@@ -310,18 +323,20 @@ function MediaThumb({ path, kind, duration }: { path: string; kind: 'image' | 'v
 // Ported from dhab-pari's src/components/chat/ChatThread.tsx — same
 // backend (chat_groups/chat_messages/RPCs), same component, now rendered
 // from GupShup's own UI shell instead of the portal/admin dashboards.
-export default function ChatThread({
-  groupId, myId, canModerate, canPost = true, noPostMessage, accentBg, placeholder, emptyText,
-}: {
+const ChatThread = forwardRef<ChatThreadHandle, {
   groupId: string
   myId: string | null
   canModerate: boolean
   canPost?: boolean
   noPostMessage?: string
+  hideOverflowTrigger?: boolean
+  onMutedChange?: (muted: boolean) => void
   accentBg: string
   placeholder: string
   emptyText: string
-}) {
+}>(function ChatThread({
+  groupId, myId, canModerate, canPost = true, noPostMessage, hideOverflowTrigger, onMutedChange, accentBg, placeholder, emptyText,
+}, ref) {
   const supabase = createClient()
   const [messages, setMessages] = useState<Message[]>([])
   const [body, setBody] = useState('')
@@ -797,6 +812,18 @@ export default function ChatThread({
     setMediaItems((data ?? []) as { id: string; kind: 'image' | 'voice'; attachment_path: string; attachment_duration_seconds: number | null }[])
     setMediaLoading(false)
   }
+
+  useImperativeHandle(ref, () => ({
+    openSearch: () => setSearchOpen(true),
+    openMedia,
+    openMuted,
+    muteThread,
+    unmuteThread,
+    clearChat,
+    exportChat,
+  }))
+
+  useEffect(() => { onMutedChange?.(threadMuted) }, [threadMuted]) // eslint-disable-line react-hooks/exhaustive-deps
   const unmute = async (m: MutedMember) => {
     const { error } = await supabase.rpc('unmute_chat_member', { p_group_id: groupId, p_portal_user_id: m.portal_user_id, p_admin_user_id: m.admin_user_id })
     if (error) { toast.error(friendlyError(error)); return }
@@ -874,7 +901,7 @@ export default function ChatThread({
           <button onClick={() => goToMatch(searchMatchIndex + 1)} disabled={!searchMatches.length} className="shrink-0 text-gs-text-muted hover:text-gs-text disabled:opacity-30 cursor-pointer"><ChevronDown size={18} /></button>
           <button onClick={closeSearch} className="shrink-0 text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={18} /></button>
         </div>
-      ) : (
+      ) : hideOverflowTrigger ? null : (
         <div className="flex justify-end items-center gap-2 mb-2 relative">
           {threadMuted && <BellOff size={14} className="text-gs-text-muted" />}
           <button onClick={() => setOverflowOpen((o) => !o)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-1 -m-1" aria-label="More options">
@@ -964,7 +991,7 @@ export default function ChatThread({
                 </div>
               )}
 
-              <div className="flex items-center gap-1.5 max-w-[85%]">
+              <div className="flex items-center gap-1.5 max-w-[90%]">
                 {selecting && (
                   <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${isSelected ? 'bg-gs-primary border-gs-primary' : 'border-gs-text-muted'}`}>
                     {isSelected && <Check size={13} className="text-white" />}
@@ -980,7 +1007,7 @@ export default function ChatThread({
                     const call = parseCallLog(m.body)!
                     const missed = call.outcome === 'missed' || call.outcome === 'declined'
                     return (
-                      <div className={`flex items-center gap-2 rounded-2xl font-sans px-3.5 py-2.5 ${mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'}`}>
+                      <div className={`flex items-center gap-2 rounded-2xl font-sans px-4 py-3 shadow-sm ${mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'}`}>
                         {call.call_kind === 'video' ? <Video size={17} className={missed ? 'text-red-400' : ''} /> : <Phone size={17} className={missed ? 'text-red-400' : ''} />}
                         <div className="flex flex-col">
                           <span className="text-[14px]">{call.call_kind === 'video' ? 'Video call' : 'Voice call'}</span>
@@ -992,8 +1019,8 @@ export default function ChatThread({
                     <div className={
                       !m.is_deleted && m.kind === 'text' && isEmojiOnlyShort(m.body)
                         ? 'font-sans text-[42px] leading-tight whitespace-pre-wrap break-words'
-                        : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words ${m.kind === 'text' ? 'px-3.5 py-2' : 'p-1.5'} ${
-                            m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2' : mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'
+                        : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words shadow-sm ${m.kind === 'text' ? 'px-3.5 py-2.5' : 'p-1.5'} ${
+                            m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2 shadow-none' : mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'
                           }`
                     }>
                       {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine, searchQuery) : (
@@ -1180,4 +1207,6 @@ export default function ChatThread({
       )}
     </div>
   )
-}
+})
+
+export default ChatThread

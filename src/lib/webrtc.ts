@@ -30,6 +30,14 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
   const [micMuted, setMicMuted] = useState(false)
   const [cameraOff, setCameraOff] = useState(false)
   const [canSwitchCamera, setCanSwitchCamera] = useState(false)
+  // Mobile WebViews route call audio to the earpiece by default once a
+  // mic-enabled getUserMedia stream is active (voice-communication audio
+  // mode), not the loudspeaker -- there's no way to flip that from plain
+  // web APIs, only HTMLMediaElement.setSinkId() to pick an output device
+  // by id/label, which the call screen applies to the remote <audio>
+  // element whenever this changes. Defaults to the loudspeaker since
+  // that's what people actually expect tapping to call.
+  const [speakerOn, setSpeakerOn] = useState(true)
   const localStreamRef = useRef<MediaStream | null>(null)
   const channelRef = useRef<RealtimeChannel | null>(null)
   const pcRef = useRef<RTCPeerConnection | null>(null)
@@ -168,6 +176,8 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
     channelRef.current?.send({ type: 'broadcast', event: 'hangup', payload: { id: myId } satisfies JoinPayload })
   }, [myId])
 
+  const toggleSpeaker = useCallback(() => setSpeakerOn((s) => !s), [])
+
   // Swaps the outgoing video track in place via replaceTrack() -- same
   // kind of track, so no SDP renegotiation needed, the other side just
   // starts receiving frames from the other camera. The local <video>
@@ -193,5 +203,5 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
     }
   }, [])
 
-  return { localStream, remoteStream, connectionState, micMuted, cameraOff, canSwitchCamera, toggleMic, toggleCamera, switchCamera, hangup }
+  return { localStream, remoteStream, connectionState, micMuted, cameraOff, canSwitchCamera, speakerOn, toggleMic, toggleCamera, switchCamera, toggleSpeaker, hangup }
 }

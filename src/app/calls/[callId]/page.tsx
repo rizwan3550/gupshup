@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Mic, MicOff, Video, VideoOff, PhoneOff, SwitchCamera } from 'lucide-react'
+import { Mic, MicOff, Video, VideoOff, PhoneOff, SwitchCamera, Volume2, Volume1 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { usePeerCall } from '@/lib/webrtc'
@@ -131,6 +131,26 @@ export default function CallPage() {
     }
   }, [peer.remoteStream])
 
+  // Switches the remote <audio> element's output device to match
+  // peer.speakerOn (default on). setSinkId() isn't supported everywhere
+  // (notably Safari/iOS) and even where it is, a WebView doesn't always
+  // expose distinct "Speakerphone"/"Earpiece" entries -- this degrades to
+  // a no-op rather than throwing, so audio still plays through whatever
+  // the platform's own default route already is.
+  useEffect(() => {
+    const el = remoteAudioRef.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null
+    if (!el || typeof el.setSinkId !== 'function') return
+    ;(async () => {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const outputs = devices.filter((d) => d.kind === 'audiooutput')
+        const match = outputs.find((d) => peer.speakerOn ? /speaker/i.test(d.label) : /earpiece|receiver/i.test(d.label))
+        if (match) await el.setSinkId(match.deviceId)
+        else if (peer.speakerOn) await el.setSinkId('default')
+      } catch { /* unsupported here -- leave the platform default output alone */ }
+    })()
+  }, [peer.speakerOn, peer.remoteStream])
+
   // Autoplay with sound can be blocked in some WebView contexts even after
   // a user gesture a few async hops earlier (accept -> navigate -> peer
   // connect). Any tap anywhere on the call screen retries it for free.
@@ -235,6 +255,13 @@ export default function CallPage() {
             <SwitchCamera size={24} />
           </button>
         )}
+        <button
+          onClick={(e) => { e.stopPropagation(); peer.toggleSpeaker() }}
+          className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.speakerOn ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
+          aria-label={peer.speakerOn ? 'Turn speaker off' : 'Turn speaker on'}
+        >
+          {peer.speakerOn ? <Volume2 size={24} /> : <Volume1 size={24} />}
+        </button>
         <button onClick={handleEndCall} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label="End call">
           <PhoneOff size={28} />
         </button>

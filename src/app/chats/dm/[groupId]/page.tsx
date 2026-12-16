@@ -1,15 +1,15 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ArrowLeft, Phone, Video, Ban } from 'lucide-react'
+import { ArrowLeft, Phone, Video, Ban, MoreVertical, Search as SearchIcon, Images, Download, Trash2, Bell, BellOff } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { Avatar } from '@/components/Avatar'
 import { friendlyError } from '@/lib/errors'
-import ChatThread from '@/components/ChatThread'
+import ChatThread, { ChatThreadHandle } from '@/components/ChatThread'
 
 export default function DmThreadPage() {
   const supabase = createClient()
@@ -21,6 +21,9 @@ export default function DmThreadPage() {
   const [blocked, setBlocked] = useState(false)
   const [loading, setLoading] = useState(true)
   const [denied, setDenied] = useState(false)
+  const [threadMuted, setThreadMuted] = useState(false)
+  const [overflowOpen, setOverflowOpen] = useState(false)
+  const chatRef = useRef<ChatThreadHandle>(null)
 
   const myId = portalUserId ?? committeeAdminId
 
@@ -65,14 +68,47 @@ export default function DmThreadPage() {
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
-      <div className="flex items-center gap-3 mb-4">
+      <div className="flex items-center gap-3 mb-4 relative">
         <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
         <Link href={`/chats/dm/${groupId}/contact`} className="flex items-center gap-3 flex-1 min-w-0">
           <Avatar url={otherAvatarUrl} name={otherName} size={34} />
           <h1 className="font-bold text-gs-text truncate">{otherName}</h1>
         </Link>
+        {threadMuted && <BellOff size={14} className="text-gs-text-muted" />}
         <button onClick={() => startCall('voice')} className="text-gs-text-muted hover:text-gs-text" aria-label="Voice call"><Phone size={20} /></button>
         <button onClick={() => startCall('video')} className="text-gs-text-muted hover:text-gs-text" aria-label="Video call"><Video size={20} /></button>
+        <button onClick={() => setOverflowOpen((o) => !o)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-1 -m-1" aria-label="More options">
+          <MoreVertical size={20} />
+        </button>
+        {overflowOpen && (
+          <div className="absolute z-20 top-9 right-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-52">
+            <button onClick={() => { chatRef.current?.openSearch(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+              <SearchIcon size={15} className="text-gs-text-muted" /> Search
+            </button>
+            <button onClick={() => { chatRef.current?.openMedia(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+              <Images size={15} className="text-gs-text-muted" /> Media, links and docs
+            </button>
+            <button onClick={() => { chatRef.current?.exportChat(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+              <Download size={15} className="text-gs-text-muted" /> Export chat
+            </button>
+            <button onClick={() => { chatRef.current?.clearChat(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-red-500 hover:bg-gs-surface-2 cursor-pointer">
+              <Trash2 size={15} /> Clear chat
+            </button>
+            <div className="h-px bg-gs-border my-1" />
+            {threadMuted ? (
+              <button onClick={() => { chatRef.current?.unmuteThread(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                <Bell size={15} className="text-gs-text-muted" /> Unmute notifications
+              </button>
+            ) : (
+              <>
+                <p className="px-3 pt-1.5 pb-0.5 text-[11px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">Mute notifications</p>
+                <button onClick={() => { chatRef.current?.muteThread('8h'); setOverflowOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">8 hours</button>
+                <button onClick={() => { chatRef.current?.muteThread('1week'); setOverflowOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">1 week</button>
+                <button onClick={() => { chatRef.current?.muteThread('always'); setOverflowOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Always</button>
+              </>
+            )}
+          </div>
+        )}
       </div>
       {blocked && (
         <Link href={`/chats/dm/${groupId}/contact`} className="flex items-center gap-2 bg-red-500/10 text-red-500 rounded-xl px-3 py-2 mb-3 text-[12.5px] font-sans font-semibold">
@@ -80,11 +116,14 @@ export default function DmThreadPage() {
         </Link>
       )}
       <ChatThread
+        ref={chatRef}
         groupId={groupId}
         myId={myId}
         canModerate={false}
         canPost={!blocked}
         noPostMessage="You blocked this person — unblock them to send a message"
+        hideOverflowTrigger
+        onMutedChange={setThreadMuted}
         accentBg="bg-gs-primary"
         placeholder="Message…"
         emptyText="No messages yet — say hi."
