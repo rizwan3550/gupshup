@@ -32,6 +32,7 @@ interface Message {
   mentions: MentionTag[] | null
   forwarded: boolean
   pending?: boolean
+  localPreviewUrl?: string
 }
 interface MutedMember { key: string; portal_user_id: string | null; admin_user_id: string | null; name: string | null; reason: string | null }
 interface MemberOption { id: string; name: string; is_portal: boolean; avatar_url: string | null }
@@ -73,7 +74,7 @@ function extFor(file: File) {
   return file.type.split('/')[1] ?? 'bin'
 }
 
-function AttachmentView({ path, kind, duration, onLoaded }: { path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void }) {
+function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void; localPreviewUrl?: string }) {
   const supabase = createClient()
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -81,6 +82,9 @@ function AttachmentView({ path, kind, duration, onLoaded }: { path: string; kind
   const [fullscreen, setFullscreen] = useState(false)
 
   useEffect(() => {
+    // No real storage path yet -- still uploading, the local blob preview
+    // below is doing the showing. Nothing to fetch until the path exists.
+    if (!path) return
     let cancelled = false
     setUrl(null)
     setError(null)
@@ -97,6 +101,22 @@ function AttachmentView({ path, kind, duration, onLoaded }: { path: string; kind
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, attempt])
 
+  if (!path && localPreviewUrl) {
+    return kind === 'image' ? (
+      <div className="relative">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={localPreviewUrl} alt="" className="max-w-[240px] max-h-[320px] rounded-lg object-cover opacity-70" />
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div className="w-6 h-6 border-2 border-white/80 border-t-transparent rounded-full animate-spin" />
+        </div>
+      </div>
+    ) : (
+      <div className="flex items-center gap-2">
+        <audio controls src={localPreviewUrl} className="h-9 opacity-70" style={{ maxWidth: 220 }} />
+        {duration != null && <span className="text-[11px] text-gs-text-muted font-sans">{Math.round(duration)}s</span>}
+      </div>
+    )
+  }
   if (error) {
     return (
       <div className="w-40 flex flex-col items-center gap-1.5 bg-gs-surface-2 rounded-lg p-3">
@@ -249,7 +269,35 @@ export default function ChatThread({
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages.length])
 
-  const send = async (kind: 'text' | 'image' | 'voice' = 'text', attachmentPath: string | null = null, durationSeconds: number | null = null) => {
+  // Shared by send() (text) and the image/voice pickers below: builds the
+  // locally-echoed bubble so something appears the instant the user acts,
+  // not once a Realtime round trip + a second get_chat_messages() reload
+  // comes back (that gap is what read as "WhatsApp is instant, ours isn't").
+  const buildOptimisticMessage = (
+    tempId: string, kind: Message['kind'], body: string, attachmentPath: string | null, durationSeconds: number | null,
+    replyMsg: Message | null, localPreviewUrl?: string,
+  ): Message => {
+    const priorMine = [...messages].reverse().find((mm) => myId != null && isMine(mm, myId))
+    return {
+      id: tempId, body, created_at: new Date().toISOString(),
+      sender_portal_user_id: priorMine?.sender_portal_user_id ?? null,
+      sender_admin_user_id: priorMine?.sender_admin_user_id ?? null,
+      sender_name: priorMine?.sender_name ?? null, sender_avatar_url: priorMine?.sender_avatar_url ?? null,
+      is_deleted: false, reactions: [], kind, attachment_path: attachmentPath, attachment_duration_seconds: durationSeconds,
+      reply_to_message_id: replyMsg?.id ?? null, reply_to_body: replyMsg?.body ?? null,
+      reply_to_sender_name: replyMsg?.sender_name ?? null, reply_to_sender_avatar_url: replyMsg?.sender_avatar_url ?? null,
+      seen: false, mentions: null, forwarded: false, pending: true, localPreviewUrl,
+    }
+  }
+
+  // `existingTempId` lets a caller (onImageChosen / the voice recorder)
+  // echo its own optimistic bubble -- with a local blob preview -- the
+  // moment the file is ready, well before the upload finishes, instead of
+  // waiting for send() to create one only after attachmentPath exists.
+  const send = async (
+    kind: 'text' | 'image' | 'voice' = 'text', attachmentPath: string | null = null, durationSeconds: number | null = null,
+    existingTempId?: string,
+  ) => {
     if (kind === 'text' && !body.trim()) return
     if (sending) return
     setSending(true)
@@ -262,26 +310,10 @@ export default function ChatThread({
     setPendingMentions([])
     setMentionQuery(null)
 
-    // Optimistic local echo -- without this, the message only appeared
-    // once Realtime's INSERT event arrived AND a second full
-    // get_chat_messages() round trip resolved, which could take a couple
-    // seconds and read as "WhatsApp is instant, ours is slow." The
-    // temp row is replaced the moment loadMessages() runs below (its
-    // tempId never matches a real server id, so it just disappears once
-    // the real one, with the same body/timing, is in the fresh list).
-    const tempId = `pending-${crypto.randomUUID()}`
-    const priorMine = [...messages].reverse().find((mm) => myId != null && isMine(mm, myId))
-    const optimistic: Message = {
-      id: tempId, body: text, created_at: new Date().toISOString(),
-      sender_portal_user_id: priorMine?.sender_portal_user_id ?? null,
-      sender_admin_user_id: priorMine?.sender_admin_user_id ?? null,
-      sender_name: priorMine?.sender_name ?? null, sender_avatar_url: priorMine?.sender_avatar_url ?? null,
-      is_deleted: false, reactions: [], kind, attachment_path: attachmentPath, attachment_duration_seconds: durationSeconds,
-      reply_to_message_id: replyMsg?.id ?? null, reply_to_body: replyMsg?.body ?? null,
-      reply_to_sender_name: replyMsg?.sender_name ?? null, reply_to_sender_avatar_url: replyMsg?.sender_avatar_url ?? null,
-      seen: false, mentions: null, forwarded: false, pending: true,
+    const tempId = existingTempId ?? `pending-${crypto.randomUUID()}`
+    if (!existingTempId) {
+      setMessages((cur) => [...cur, buildOptimisticMessage(tempId, kind, text, attachmentPath, durationSeconds, replyMsg)])
     }
-    setMessages((cur) => [...cur, optimistic])
 
     try {
       const { error } = await supabase.rpc('post_community_chat_message', {
@@ -329,13 +361,21 @@ export default function ChatThread({
     if (!file) return
     if (file.size > 8 * 1024 * 1024) { toast.error('Image must be under 8MB'); return }
     setSending(true)
+    // Echo the picked photo immediately via a local blob URL -- the upload
+    // itself (especially on a slow mobile connection) is the actual source
+    // of the "takes so long to appear" delay, since previously nothing
+    // showed until the upload AND the post-message RPC both finished.
+    const tempId = `pending-${crypto.randomUUID()}`
+    const localPreviewUrl = URL.createObjectURL(file)
+    setMessages((cur) => [...cur, buildOptimisticMessage(tempId, 'image', '', null, null, replyingTo, localPreviewUrl)])
     try {
       const path = `${groupId}/${crypto.randomUUID()}.${extFor(file)}`
       const { error: upErr } = await supabase.storage.from('chat_media').upload(path, file, { contentType: file.type || 'application/octet-stream' })
       if (upErr) throw upErr
-      await send('image', path)
+      await send('image', path, null, tempId)
     } catch (e) {
       toast.error(friendlyError(e))
+      setMessages((cur) => cur.filter((m) => m.id !== tempId))
     } finally {
       setSending(false)
     }
@@ -355,13 +395,17 @@ export default function ChatThread({
         if (durationSeconds < 1) return
         const blob = new Blob(recordedChunksRef.current, { type: 'audio/webm' })
         setSending(true)
+        const tempId = `pending-${crypto.randomUUID()}`
+        const localPreviewUrl = URL.createObjectURL(blob)
+        setMessages((cur) => [...cur, buildOptimisticMessage(tempId, 'voice', '', null, Math.round(durationSeconds), replyingTo, localPreviewUrl)])
         try {
           const path = `${groupId}/${crypto.randomUUID()}.webm`
           const { error: upErr } = await supabase.storage.from('chat_media').upload(path, blob, { contentType: 'audio/webm' })
           if (upErr) throw upErr
-          await send('voice', path, Math.round(durationSeconds))
+          await send('voice', path, Math.round(durationSeconds), tempId)
         } catch (e) {
           toast.error(friendlyError(e))
+          setMessages((cur) => cur.filter((m) => m.id !== tempId))
         } finally {
           setSending(false)
         }
@@ -537,7 +581,17 @@ export default function ChatThread({
             >
               <div className={`flex items-center gap-1.5 mb-0.5 ${mine ? 'flex-row-reverse' : 'flex-row'}`}>
                 <Avatar url={m.sender_avatar_url} name={m.sender_name} size={18} />
-                <span dir="ltr" className="text-[11.5px] text-gs-text-muted font-sans">{m.sender_name ?? '—'} · {timeLabel(m.created_at)}</span>
+                {/* Name and time are separate flex children, each its own
+                    bidi run, instead of one span mixing Urdu (RTL) and the
+                    time (LTR) -- that mix let Android's WebView reorder the
+                    whole run and put "PM" on the name's side. Flexbox order
+                    is unaffected by Unicode bidi, so this ordering holds
+                    regardless of script. */}
+                <span className="flex items-center gap-1 text-[11.5px] text-gs-text-muted font-sans">
+                  <span>{m.sender_name ?? '—'}</span>
+                  <span>·</span>
+                  <span dir="ltr">{timeLabel(m.created_at)}</span>
+                </span>
               </div>
 
               {m.reply_to_message_id && !m.is_deleted && (
@@ -567,7 +621,7 @@ export default function ChatThread({
                   }>
                     {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine) : (
                       <div className="flex flex-col gap-1">
-                        <AttachmentView path={m.attachment_path!} kind={m.kind} duration={m.attachment_duration_seconds} />
+                        <AttachmentView path={m.attachment_path ?? ''} kind={m.kind} duration={m.attachment_duration_seconds} localPreviewUrl={m.localPreviewUrl} />
                         {m.body && <span className="px-2 pb-1">{renderBody(m.body, m.mentions, mine)}</span>}
                       </div>
                     )}
