@@ -41,7 +41,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unknown table' }, { status: 400 })
   }
 
-  const supabase = createAdminClient()
+  let supabase: ReturnType<typeof createAdminClient>
+  try {
+    supabase = createAdminClient()
+  } catch (err) {
+    // createSupabaseClient() throws synchronously when
+    // SUPABASE_SERVICE_ROLE_KEY is missing -- same empty-500-crash shape
+    // as the Firebase init error above.
+    return NextResponse.json({ error: 'Supabase admin client init failed', detail: err instanceof Error ? err.message : String(err) }, { status: 500 })
+  }
   const { data: row, error: rowError } = await supabase
     .from('gupshup_notifications')
     .select('id, title, body, link, portal_user_id, admin_user_id')
