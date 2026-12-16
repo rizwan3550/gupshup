@@ -74,6 +74,7 @@ function AttachmentView({ path, kind, duration, onLoaded }: { path: string; kind
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [fullscreen, setFullscreen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -103,13 +104,22 @@ function AttachmentView({ path, kind, duration, onLoaded }: { path: string; kind
   if (!url) return <div className="w-40 h-28 bg-gs-surface-2 rounded-lg animate-pulse" />
   if (kind === 'image') {
     return (
-      <img
-        src={url}
-        alt=""
-        onLoad={onLoaded}
-        onError={() => { console.error('[AttachmentView] image failed to load', url); setError('Could not load this image') }}
-        className="max-w-[240px] max-h-[320px] rounded-lg object-cover"
-      />
+      <>
+        <img
+          src={url}
+          alt=""
+          onLoad={onLoaded}
+          onClick={() => setFullscreen(true)}
+          onError={() => { console.error('[AttachmentView] image failed to load', url); setError('Could not load this image') }}
+          className="max-w-[240px] max-h-[320px] rounded-lg object-cover cursor-pointer"
+        />
+        {fullscreen && (
+          <div className="fixed inset-0 bg-black/90 z-[200] flex items-center justify-center p-4" onClick={() => setFullscreen(false)}>
+            <img src={url} alt="" className="max-w-full max-h-full object-contain" />
+            <button onClick={() => setFullscreen(false)} className="absolute top-4 right-4 text-white/90 hover:text-white cursor-pointer" title="Close"><X size={28} /></button>
+          </div>
+        )}
+      </>
     )
   }
   return (
