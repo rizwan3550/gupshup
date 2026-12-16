@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ArrowLeft, Phone, Video } from 'lucide-react'
+import { ArrowLeft, Phone, Video, Ban } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
@@ -18,6 +18,7 @@ export default function DmThreadPage() {
   const { loading: userLoading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
   const [otherName, setOtherName] = useState<string | null>(null)
   const [otherAvatarUrl, setOtherAvatarUrl] = useState<string | null>(null)
+  const [blocked, setBlocked] = useState(false)
   const [loading, setLoading] = useState(true)
   const [denied, setDenied] = useState(false)
 
@@ -32,16 +33,20 @@ export default function DmThreadPage() {
         (m.admin_user_id !== null && m.admin_user_id === committeeAdminId)
       const other = (members ?? []).find((m) => !isMine(m))
       if (!other) { setDenied(true); setLoading(false); return }
-      const [{ data: name }, { data: avatar }] = await Promise.all([
+      const [{ data: name }, { data: avatar }, { data: isBlocked }] = await Promise.all([
         supabase.rpc('resolve_chat_sender_name', {
           p_sender_portal_user_id: other.portal_user_id, p_sender_admin_user_id: other.admin_user_id,
         }),
         supabase.rpc('resolve_chat_sender_avatar', {
           p_portal_user_id: other.portal_user_id, p_admin_user_id: other.admin_user_id,
         }),
+        supabase.rpc('chat_person_blocked_by_me', {
+          p_target_portal_user_id: other.portal_user_id, p_target_admin_user_id: other.admin_user_id,
+        }),
       ])
       setOtherName((name as string | null) ?? 'Unknown')
       setOtherAvatarUrl((avatar as string | null) ?? null)
+      setBlocked(!!isBlocked)
       setLoading(false)
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -52,6 +57,7 @@ export default function DmThreadPage() {
   if (denied) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">This conversation isn't available.</div>
 
   const startCall = async (kind: 'voice' | 'video') => {
+    if (blocked) { toast.error(`Unblock ${otherName ?? 'this person'} first`); return }
     const { data, error } = await supabase.rpc('start_call', { p_group_id: groupId, p_kind: kind })
     if (error) { toast.error(friendlyError(error)); return }
     router.push(`/calls/${data as string}`)
@@ -68,10 +74,17 @@ export default function DmThreadPage() {
         <button onClick={() => startCall('voice')} className="text-gs-text-muted hover:text-gs-text" aria-label="Voice call"><Phone size={20} /></button>
         <button onClick={() => startCall('video')} className="text-gs-text-muted hover:text-gs-text" aria-label="Video call"><Video size={20} /></button>
       </div>
+      {blocked && (
+        <Link href={`/chats/dm/${groupId}/contact`} className="flex items-center gap-2 bg-red-500/10 text-red-500 rounded-xl px-3 py-2 mb-3 text-[12.5px] font-sans font-semibold">
+          <Ban size={14} /> You blocked {otherName ?? 'this person'} · tap to unblock
+        </Link>
+      )}
       <ChatThread
         groupId={groupId}
         myId={myId}
         canModerate={false}
+        canPost={!blocked}
+        noPostMessage="You blocked this person — unblock them to send a message"
         accentBg="bg-gs-primary"
         placeholder="Message…"
         emptyText="No messages yet — say hi."

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ArrowLeft, Bell, BellOff } from 'lucide-react'
+import { ArrowLeft, Bell, BellOff, Ban } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
@@ -16,7 +16,10 @@ export default function DmContactPage() {
   const { loading: userLoading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
   const [otherName, setOtherName] = useState<string | null>(null)
   const [otherAvatarUrl, setOtherAvatarUrl] = useState<string | null>(null)
+  const [otherPortalId, setOtherPortalId] = useState<string | null>(null)
+  const [otherAdminId, setOtherAdminId] = useState<string | null>(null)
   const [muted, setMuted] = useState(false)
+  const [blocked, setBlocked] = useState(false)
   const [loading, setLoading] = useState(true)
   const [denied, setDenied] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -35,13 +38,17 @@ export default function DmContactPage() {
         (m.admin_user_id !== null && m.admin_user_id === committeeAdminId)
       const other = (members ?? []).find((m) => !isMine(m))
       if (!other) { setDenied(true); setLoading(false); return }
-      const [{ data: name }, { data: avatar }] = await Promise.all([
+      const [{ data: name }, { data: avatar }, { data: isBlocked }] = await Promise.all([
         supabase.rpc('resolve_chat_sender_name', { p_sender_portal_user_id: other.portal_user_id, p_sender_admin_user_id: other.admin_user_id }),
         supabase.rpc('resolve_chat_sender_avatar', { p_portal_user_id: other.portal_user_id, p_admin_user_id: other.admin_user_id }),
+        supabase.rpc('chat_person_blocked_by_me', { p_target_portal_user_id: other.portal_user_id, p_target_admin_user_id: other.admin_user_id }),
       ])
       setOtherName((name as string | null) ?? 'Unknown')
       setOtherAvatarUrl((avatar as string | null) ?? null)
+      setOtherPortalId(other.portal_user_id)
+      setOtherAdminId(other.admin_user_id)
       setMuted(!!isMuted)
+      setBlocked(!!isBlocked)
       setLoading(false)
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -59,6 +66,29 @@ export default function DmContactPage() {
         const { error } = await supabase.rpc('mute_chat_thread', { p_group_id: groupId, p_duration: 'always' })
         if (error) throw error
         setMuted(true)
+      }
+    } catch (e) {
+      toast.error(friendlyError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toggleBlock = async () => {
+    if (busy) return
+    if (!blocked && !window.confirm(`Block ${otherName ?? 'this person'}? They won't be able to message or call you until you unblock them.`)) return
+    setBusy(true)
+    try {
+      if (blocked) {
+        const { error } = await supabase.rpc('unblock_chat_person', { p_target_portal_user_id: otherPortalId, p_target_admin_user_id: otherAdminId })
+        if (error) throw error
+        setBlocked(false)
+        toast.success(`Unblocked ${otherName ?? 'this person'}`)
+      } else {
+        const { error } = await supabase.rpc('block_chat_person', { p_target_portal_user_id: otherPortalId, p_target_admin_user_id: otherAdminId })
+        if (error) throw error
+        setBlocked(true)
+        toast.success(`Blocked ${otherName ?? 'this person'}`)
       }
     } catch (e) {
       toast.error(friendlyError(e))
@@ -94,6 +124,14 @@ export default function DmContactPage() {
         <span className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${muted ? 'bg-gs-primary' : 'bg-gs-surface-2'}`}>
           <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${muted ? 'translate-x-5' : 'translate-x-1'}`} />
         </span>
+      </button>
+
+      <button
+        onClick={toggleBlock}
+        disabled={busy}
+        className="w-full flex items-center gap-2.5 bg-gs-surface border border-gs-border rounded-2xl p-4 mt-3 cursor-pointer disabled:opacity-60 text-[13.5px] font-sans font-semibold text-red-500"
+      >
+        <Ban size={16} /> {blocked ? `Unblock ${otherName ?? 'this person'}` : `Block ${otherName ?? 'this person'}`}
       </button>
     </div>
   )

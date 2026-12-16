@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical } from 'lucide-react'
+import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -21,7 +21,7 @@ interface Message {
   sender_avatar_url: string | null
   is_deleted: boolean
   reactions: Reaction[] | null
-  kind: 'text' | 'image' | 'voice'
+  kind: 'text' | 'image' | 'voice' | 'call'
   attachment_path: string | null
   attachment_duration_seconds: number | null
   reply_to_message_id: string | null
@@ -70,6 +70,20 @@ function isEmojiOnlyShort(text: string) {
   return count > 0 && count <= 6
 }
 
+function parseCallLog(body: string): { call_kind: 'voice' | 'video'; outcome: string; duration_seconds: number } | null {
+  try {
+    const parsed = JSON.parse(body)
+    if (parsed && (parsed.call_kind === 'voice' || parsed.call_kind === 'video')) return parsed
+  } catch { /* not a call-log body */ }
+  return null
+}
+function formatCallOutcome(outcome: string, durationSeconds: number) {
+  if (outcome === 'declined') return 'Declined'
+  if (outcome === 'missed') return 'No answer'
+  const mins = Math.floor(durationSeconds / 60)
+  const secs = durationSeconds % 60
+  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`
+}
 function timeLabel(iso: string) {
   return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
 }
@@ -297,12 +311,13 @@ function MediaThumb({ path, kind, duration }: { path: string; kind: 'image' | 'v
 // backend (chat_groups/chat_messages/RPCs), same component, now rendered
 // from GupShup's own UI shell instead of the portal/admin dashboards.
 export default function ChatThread({
-  groupId, myId, canModerate, canPost = true, accentBg, placeholder, emptyText,
+  groupId, myId, canModerate, canPost = true, noPostMessage, accentBg, placeholder, emptyText,
 }: {
   groupId: string
   myId: string | null
   canModerate: boolean
   canPost?: boolean
+  noPostMessage?: string
   accentBg: string
   placeholder: string
   emptyText: string
@@ -370,6 +385,45 @@ export default function ChatThread({
     if (error) { toast.error(friendlyError(error)); return }
     setThreadMuted(false)
     toast.success('Notifications unmuted')
+  }
+
+  const clearChat = async () => {
+    if (!window.confirm('Clear this chat? Messages will be removed from your view only -- the other person still has them.')) return
+    const { error } = await supabase.rpc('clear_chat_thread', { p_group_id: groupId })
+    if (error) { toast.error(friendlyError(error)); return }
+    await loadMessages()
+    toast.success('Chat cleared')
+  }
+
+  const exportChat = async () => {
+    const lines = messages.map((m) => {
+      const when = new Date(m.created_at).toLocaleString('en-US')
+      const who = m.sender_name ?? 'Unknown'
+      if (m.is_deleted) return `[${when}] ${who}: [message deleted]`
+      if (m.kind === 'call') {
+        const call = parseCallLog(m.body)
+        return `[${when}] ${who}: ${call ? `${call.call_kind === 'video' ? 'Video' : 'Voice'} call -- ${formatCallOutcome(call.outcome, call.duration_seconds)}` : 'Call'}`
+      }
+      if (m.kind === 'image') return `[${when}] ${who}: [photo]${m.body ? ' ' + m.body : ''}`
+      if (m.kind === 'voice') return `[${when}] ${who}: [voice message]`
+      return `[${when}] ${who}: ${m.body}`
+    })
+    const text = lines.join('\n')
+    const file = new File([text], `gupshup-chat-${groupId}.txt`, { type: 'text/plain' })
+    try {
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Chat export' })
+        return
+      }
+    } catch { /* user cancelled the share sheet, or sharing isn't actually usable here -- fall through */ }
+    const url = URL.createObjectURL(file)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = file.name
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
   }
 
   useEffect(() => {
@@ -666,7 +720,7 @@ export default function ChatThread({
     setSelectedIds(new Set([id]))
   }
   const onBubblePointerDown = (m: Message) => {
-    if (m.is_deleted || m.pending || selecting) return
+    if (m.is_deleted || m.pending || m.kind === 'call' || selecting) return
     longPressTimerRef.current = setTimeout(() => startSelecting(m.id), 450)
   }
   const onBubblePointerUp = () => {
@@ -794,7 +848,7 @@ export default function ChatThread({
 
       {showForwardModal && (
         <ForwardModal
-          messages={selectedMessages.map((m): ForwardableMessage => ({ id: m.id, body: m.body, kind: m.kind, attachment_path: m.attachment_path, attachment_duration_seconds: m.attachment_duration_seconds }))}
+          messages={selectedMessages.map((m): ForwardableMessage => ({ id: m.id, body: m.body, kind: m.kind as 'text' | 'image' | 'voice', attachment_path: m.attachment_path, attachment_duration_seconds: m.attachment_duration_seconds }))}
           onClose={() => setShowForwardModal(false)}
           onDone={() => { setShowForwardModal(false); exitSelecting() }}
         />
@@ -839,6 +893,12 @@ export default function ChatThread({
                   <Users size={15} className="text-gs-text-muted" /> Muted members
                 </button>
               )}
+              <button onClick={() => { exportChat(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                <Download size={15} className="text-gs-text-muted" /> Export chat
+              </button>
+              <button onClick={() => { clearChat(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-red-500 hover:bg-gs-surface-2 cursor-pointer">
+                <Trash2 size={15} /> Clear chat
+              </button>
               <div className="h-px bg-gs-border my-1" />
               {threadMuted ? (
                 <button onClick={() => { unmuteThread(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
@@ -916,20 +976,34 @@ export default function ChatThread({
                       <Forward size={11} /> Forwarded
                     </span>
                   )}
-                  <div className={
-                    !m.is_deleted && m.kind === 'text' && isEmojiOnlyShort(m.body)
-                      ? 'font-sans text-[42px] leading-tight whitespace-pre-wrap break-words'
-                      : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words ${m.kind === 'text' ? 'px-3.5 py-2' : 'p-1.5'} ${
-                          m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2' : mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'
-                        }`
-                  }>
-                    {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine, searchQuery) : (
-                      <div className="flex flex-col gap-1">
-                        <AttachmentView path={m.attachment_path ?? ''} kind={m.kind} duration={m.attachment_duration_seconds} localPreviewUrl={m.localPreviewUrl} />
-                        {m.body && <span className="px-2 pb-1">{renderBody(m.body, m.mentions, mine, searchQuery)}</span>}
+                  {m.kind === 'call' && !m.is_deleted && parseCallLog(m.body) ? (() => {
+                    const call = parseCallLog(m.body)!
+                    const missed = call.outcome === 'missed' || call.outcome === 'declined'
+                    return (
+                      <div className={`flex items-center gap-2 rounded-2xl font-sans px-3.5 py-2.5 ${mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'}`}>
+                        {call.call_kind === 'video' ? <Video size={17} className={missed ? 'text-red-400' : ''} /> : <Phone size={17} className={missed ? 'text-red-400' : ''} />}
+                        <div className="flex flex-col">
+                          <span className="text-[14px]">{call.call_kind === 'video' ? 'Video call' : 'Voice call'}</span>
+                          <span className={`text-[11.5px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{formatCallOutcome(call.outcome, call.duration_seconds)}</span>
+                        </div>
                       </div>
-                    )}
-                  </div>
+                    )
+                  })() : (
+                    <div className={
+                      !m.is_deleted && m.kind === 'text' && isEmojiOnlyShort(m.body)
+                        ? 'font-sans text-[42px] leading-tight whitespace-pre-wrap break-words'
+                        : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words ${m.kind === 'text' ? 'px-3.5 py-2' : 'p-1.5'} ${
+                            m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2' : mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'
+                          }`
+                    }>
+                      {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine, searchQuery) : (
+                        <div className="flex flex-col gap-1">
+                          <AttachmentView path={m.attachment_path ?? ''} kind={m.kind as 'image' | 'voice'} duration={m.attachment_duration_seconds} localPreviewUrl={m.localPreviewUrl} />
+                          {m.body && <span className="px-2 pb-1">{renderBody(m.body, m.mentions, mine, searchQuery)}</span>}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -980,7 +1054,7 @@ export default function ChatThread({
       </div>
 
       {!canPost && (
-        <p className="text-center text-gs-text-muted font-sans text-[12.5px] py-2">Only admins can send messages in this group</p>
+        <p className="text-center text-gs-text-muted font-sans text-[12.5px] py-2">{noPostMessage ?? 'Only admins can send messages in this group'}</p>
       )}
 
       {canPost && (
