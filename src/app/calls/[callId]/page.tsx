@@ -195,7 +195,7 @@ export default function CallPage() {
     return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
   }
 
-  const label = statusLabel(call, isCaller, peer.connectionState)
+  const label = peer.mediaError ?? statusLabel(call, isCaller, peer.connectionState)
   const isVideoCall = call.kind === 'video'
 
   return (

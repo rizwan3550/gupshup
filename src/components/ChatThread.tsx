@@ -2,7 +2,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin } from 'lucide-react'
+import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin, PlusCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -74,6 +74,22 @@ function renderBody(body: string, mentions: MentionTag[] | null, mine: boolean, 
 }
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '🙏', '👏']
+// The "+" on the quick-react row opens this full set -- WhatsApp's own
+// reaction sheet. Not the whole Unicode emoji block, just a broad,
+// commonly-used spread grouped loosely by theme.
+const FULL_EMOJIS = [
+  '👍', '👎', '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💔', '❣️', '💕', '💞', '💓',
+  '😀', '😁', '😂', '🤣', '😊', '😇', '🙂', '🙃', '😉', '😍', '🥰', '😘', '😋', '😜', '🤪',
+  '🤔', '🤨', '😐', '😑', '😶', '🙄', '😏', '😣', '😥', '😮', '🤐', '😯', '😪', '😫', '🥱',
+  '😴', '😌', '😛', '😒', '😓', '😔', '😕', '🙁', '☹️', '😖', '😞', '😟', '😤', '😢', '😭',
+  '😦', '😧', '😨', '😩', '🤯', '😬', '😰', '😱', '🥵', '🥶', '😳', '🤪', '😵', '🥴', '😠',
+  '😡', '🤬', '😷', '🤒', '🤕', '🤢', '🤮', '🥳', '🥺', '🤗', '🤭', '🫡', '🤫', '🫢', '🤥',
+  '👏', '🙌', '👐', '🤲', '🙏', '🤝', '👋', '🤚', '✋', '🖐️', '👌', '🤌', '🤏', '✌️', '🤞',
+  '🤟', '🤙', '👈', '👉', '👆', '👇', '☝️', '👍', '👎', '✊', '👊', '🤛', '🤜', '💪', '🦾',
+  '🔥', '✨', '⭐', '🌟', '💫', '💯', '💢', '💥', '💦', '💨', '🎉', '🎊', '🎈', '🎁', '🏆',
+  '🍎', '🍌', '🍉', '🍇', '🍕', '🍔', '🍟', '🌮', '🍩', '🍪', '☕', '🍵', '🍰', '🎂', '🍫',
+  '⚽', '🏀', '🏏', '🎮', '🎧', '📷', '📱', '💻', '⌚', '🚗', '✈️', '🏠', '🌙', '☀️', '🌈',
+]
 
 // WhatsApp renders a short emoji-only message much larger with no bubble
 // background. \p{Extended_Pictographic} covers emoji base characters;
@@ -437,6 +453,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [pickerFor, setPickerFor] = useState<string | null>(null)
+  const [fullEmojiOpen, setFullEmojiOpen] = useState(false)
   const [showMuted, setShowMuted] = useState(false)
   const [muted, setMuted] = useState<MutedMember[]>([])
   const [mediaOpen, setMediaOpen] = useState(false)
@@ -1131,7 +1148,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
             <div
               key={m.id}
               ref={(el) => { if (el) messageRefs.current.set(m.id, el); else messageRefs.current.delete(m.id) }}
-              className={`relative group flex flex-col ${mine ? 'items-end' : 'items-start'} -mx-4 px-4 py-0.5 rounded-lg ${isSelected ? 'bg-gs-primary/15' : isCurrentSearchMatch ? 'bg-yellow-300/10 ring-1 ring-yellow-400/60' : ''}`}
+              className={`relative group flex flex-col select-none ${mine ? 'items-end' : 'items-start'} -mx-4 px-4 py-0.5 rounded-lg ${isSelected ? 'bg-gs-primary/15' : isCurrentSearchMatch ? 'bg-yellow-300/10 ring-1 ring-yellow-400/60' : ''}`}
               style={{ WebkitTouchCallout: 'none' }}
               onContextMenu={(e) => e.preventDefault()}
               onPointerDown={() => onBubblePointerDown(m)}
@@ -1252,6 +1269,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                   {QUICK_EMOJIS.map((e) => (
                     <button key={e} onClick={() => react(m.id, e)} className="text-[19px] leading-none hover:scale-125 transition-transform cursor-pointer">{e}</button>
                   ))}
+                  <button onClick={() => setFullEmojiOpen(true)} className="text-gs-text-muted hover:text-gs-text pl-1 cursor-pointer" title="More emoji"><PlusCircle size={19} /></button>
                 </div>
               )}
             </div>
@@ -1435,6 +1453,21 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {fullEmojiOpen && pickerFor && (
+        <div className="fixed inset-0 bg-black/50 z-[110] flex items-end sm:items-center justify-center" onClick={() => setFullEmojiOpen(false)}>
+          <div className="bg-gs-surface rounded-t-2xl sm:rounded-2xl p-4 w-full sm:max-w-md max-h-[60vh] overflow-y-auto shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-sans text-[14px] font-bold text-gs-text">React</h3>
+              <button onClick={() => setFullEmojiOpen(false)} className="cursor-pointer text-gs-text-muted hover:text-gs-text"><X size={18} /></button>
+            </div>
+            <div className="grid grid-cols-7 gap-1.5">
+              {FULL_EMOJIS.map((e, i) => (
+                <button key={`${e}-${i}`} onClick={() => { setFullEmojiOpen(false); react(pickerFor, e) }} className="text-[22px] leading-none p-1.5 rounded-lg hover:bg-gs-surface-2 cursor-pointer">{e}</button>
+              ))}
+            </div>
           </div>
         </div>
       )}

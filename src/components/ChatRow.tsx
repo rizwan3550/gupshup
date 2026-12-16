@@ -1,7 +1,7 @@
 'use client'
 import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { BellOff, Pin } from 'lucide-react'
+import { ArrowLeft, Archive, ArchiveRestore, Bell, BellOff, Pin, PinOff, Trash2 } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
@@ -13,7 +13,7 @@ export interface ChatRowData {
   title: string
   avatar_url: string | null
   last_body: string | null
-  last_kind: 'text' | 'image' | 'voice' | null
+  last_kind: 'text' | 'image' | 'voice' | 'call' | 'file' | 'location' | null
   last_created_at: string | null
   unread: boolean
   muted: boolean
@@ -21,10 +21,28 @@ export interface ChatRowData {
   archived: boolean
 }
 
+function parseCallLogPreview(body: string | null): { call_kind: 'voice' | 'video'; outcome: string } | null {
+  if (!body) return null
+  try {
+    const parsed = JSON.parse(body)
+    if (parsed && (parsed.call_kind === 'voice' || parsed.call_kind === 'video')) return parsed
+  } catch { /* not a call-log body */ }
+  return null
+}
+
 export function previewFor(c: ChatRowData) {
   if (!c.last_created_at) return 'No messages yet'
   if (c.last_kind === 'image') return '📷 Photo'
   if (c.last_kind === 'voice') return '🎤 Voice message'
+  if (c.last_kind === 'file') return '📄 Document'
+  if (c.last_kind === 'location') return '📍 Location'
+  if (c.last_kind === 'call') {
+    const call = parseCallLogPreview(c.last_body)
+    const label = call?.call_kind === 'video' ? 'Video call' : 'Voice call'
+    if (call?.outcome === 'missed') return `📞 Missed ${label.toLowerCase()}`
+    if (call?.outcome === 'declined') return `📞 Declined ${label.toLowerCase()}`
+    return `📞 ${label}`
+  }
   return c.last_body
 }
 
@@ -76,12 +94,26 @@ export function ChatRow({ chat, onChanged }: { chat: ChatRowData; onChanged?: ()
     if (error) { toast.error(friendlyError(error)); return }
     onChanged?.()
   }
+  const toggleMute = async () => {
+    setMenuOpen(false)
+    const { error } = await supabase.rpc(chat.muted ? 'unmute_chat_thread' : 'mute_chat_thread', { p_group_id: chat.group_id })
+    if (error) { toast.error(friendlyError(error)); return }
+    onChanged?.()
+  }
+  const deleteChat = async () => {
+    if (!window.confirm('Delete this chat? Messages will be removed from your view only -- the other person still has them.')) return
+    setMenuOpen(false)
+    const { error } = await supabase.rpc('clear_chat_thread', { p_group_id: chat.group_id })
+    if (error) { toast.error(friendlyError(error)); return }
+    onChanged?.()
+  }
 
   return (
     <div className="relative">
       <Link
         href={hrefForChat(chat)}
-        className="flex items-center gap-3 px-3 py-3 hover:bg-gs-surface-2 rounded-xl transition-colors"
+        className="flex items-center gap-3 px-3 py-3 hover:bg-gs-surface-2 rounded-xl transition-colors select-none"
+        style={{ WebkitTouchCallout: 'none' }}
         onContextMenu={(e) => e.preventDefault()}
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
@@ -107,12 +139,19 @@ export function ChatRow({ chat, onChanged }: { chat: ChatRowData; onChanged?: ()
         </div>
       </Link>
       {menuOpen && (
-        <div className="fixed inset-0 z-[80]" onClick={() => setMenuOpen(false)}>
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-48" onClick={(e) => e.stopPropagation()}>
-            <button onClick={togglePin} className="w-full text-left px-4 py-2.5 text-[14px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">{chat.pinned ? 'Unpin chat' : 'Pin chat'}</button>
-            <button onClick={toggleArchive} className="w-full text-left px-4 py-2.5 text-[14px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">{chat.archived ? 'Unarchive chat' : 'Archive chat'}</button>
+        <>
+          <div className="fixed inset-0 z-[79]" onClick={() => setMenuOpen(false)} />
+          <div className="fixed inset-x-0 top-0 z-[80] bg-gs-surface-2 border-b border-gs-border pt-[env(safe-area-inset-top,0px)] select-none">
+            <div className="max-w-2xl mx-auto flex items-center gap-3 px-3 py-2.5">
+              <button onClick={() => setMenuOpen(false)} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><ArrowLeft size={20} /></button>
+              <span className="flex-1 font-sans font-bold text-gs-text">1</span>
+              <button onClick={togglePin} title={chat.pinned ? 'Unpin' : 'Pin'} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5">{chat.pinned ? <PinOff size={18} /> : <Pin size={18} />}</button>
+              <button onClick={toggleMute} title={chat.muted ? 'Unmute' : 'Mute'} className="text-gs-text hover:text-amber-500 cursor-pointer p-1.5">{chat.muted ? <Bell size={18} /> : <BellOff size={18} />}</button>
+              <button onClick={toggleArchive} title={chat.archived ? 'Unarchive' : 'Archive'} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5">{chat.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />}</button>
+              <button onClick={deleteChat} title="Delete" className="text-gs-text hover:text-red-500 cursor-pointer p-1.5"><Trash2 size={18} /></button>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   )

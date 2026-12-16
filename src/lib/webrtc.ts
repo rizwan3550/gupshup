@@ -27,6 +27,7 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null)
   const [connectionState, setConnectionState] = useState<CallConnectionState>('connecting')
+  const [mediaError, setMediaError] = useState<string | null>(null)
   const [micMuted, setMicMuted] = useState(false)
   const [cameraOff, setCameraOff] = useState(false)
   const [canSwitchCamera, setCanSwitchCamera] = useState(false)
@@ -71,8 +72,21 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
 
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: kind === 'video' ? { facingMode: 'user' } : false })
-      } catch {
-        if (!cancelled) setConnectionState('failed')
+      } catch (err) {
+        // getUserMedia used to fail silently here -- connectionState just
+        // flipped to 'failed' with no indication of *why* (permission
+        // denied vs. camera already in use vs. no camera present), which
+        // made a report like "the camera just never opens" unreviewable.
+        if (!cancelled) {
+          const name = err instanceof DOMException ? err.name : 'UnknownError'
+          setMediaError(
+            name === 'NotAllowedError' ? 'Camera/microphone access was denied'
+              : name === 'NotReadableError' ? 'Camera is already in use by another app'
+              : name === 'NotFoundError' ? 'No camera found on this device'
+              : `Could not access camera/microphone (${name})`
+          )
+          setConnectionState('failed')
+        }
         return
       }
       if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return }
@@ -203,5 +217,5 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
     }
   }, [])
 
-  return { localStream, remoteStream, connectionState, micMuted, cameraOff, canSwitchCamera, speakerOn, toggleMic, toggleCamera, switchCamera, toggleSpeaker, hangup }
+  return { localStream, remoteStream, connectionState, mediaError, micMuted, cameraOff, canSwitchCamera, speakerOn, toggleMic, toggleCamera, switchCamera, toggleSpeaker, hangup }
 }
