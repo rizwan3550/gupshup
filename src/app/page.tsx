@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { LogIn, Plus, MessageSquareText, UsersRound, X } from 'lucide-react'
+import { LogIn, Plus, MessageSquareText, UsersRound, X, Archive, ChevronRight } from 'lucide-react'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { DownloadAppBanner } from '@/components/DownloadAppBanner'
@@ -21,14 +21,19 @@ export default function HomePage() {
   const [showMenu, setShowMenu] = useState(false)
   const [showStart, setShowStart] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
 
-  useEffect(() => {
-    if (loading) return
-    if (!portalUserId && !committeeAdminId) { setChatsLoading(false); return }
+  const loadChats = () => {
     supabase.rpc('list_my_chats').then(({ data }) => {
       setChats((data ?? []) as ChatRowData[])
       setChatsLoading(false)
     })
+  }
+
+  useEffect(() => {
+    if (loading) return
+    if (!portalUserId && !committeeAdminId) { setChatsLoading(false); return }
+    loadChats()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, portalUserId, committeeAdminId])
 
@@ -51,7 +56,9 @@ export default function HomePage() {
   }
 
   const hasIdentity = !!(portalUserId || committeeAdminId)
-  const dmAndGroupChats = chats.filter((c) => c.kind === 'dm' || c.kind === 'custom')
+  const allDmAndGroupChats = chats.filter((c) => c.kind === 'dm' || c.kind === 'custom')
+  const archivedChats = allDmAndGroupChats.filter((c) => c.archived)
+  const dmAndGroupChats = allDmAndGroupChats.filter((c) => !c.archived)
 
   return (
     <div className="min-h-screen max-w-md mx-auto flex flex-col h-screen">
@@ -65,10 +72,22 @@ export default function HomePage() {
           <p className="text-gs-text-muted text-[14px] text-center py-10 px-4">No chats available for this account yet.</p>
         ) : chatsLoading ? (
           <div className="py-16 flex justify-center"><LoadingDots /></div>
-        ) : dmAndGroupChats.length === 0 ? (
-          <p className="text-gs-text-muted text-[13.5px] text-center py-16 px-6">No chats yet — tap + to message someone or start a group.</p>
         ) : (
-          dmAndGroupChats.map((c) => <ChatRow key={`${c.kind}-${c.group_id}`} chat={c} />)
+          <>
+            {archivedChats.length > 0 && (
+              <button onClick={() => setShowArchived((v) => !v)} className="w-full flex items-center gap-3 px-3 py-3 hover:bg-gs-surface-2 rounded-xl cursor-pointer text-left">
+                <div className="w-[50px] h-[50px] rounded-full bg-gs-surface-2 flex items-center justify-center shrink-0"><Archive size={20} className="text-gs-text-muted" /></div>
+                <span className="flex-1 font-sans text-[14px] font-semibold text-gs-text">Archived ({archivedChats.length})</span>
+                <ChevronRight size={16} className={`text-gs-text-muted transition-transform ${showArchived ? 'rotate-90' : ''}`} />
+              </button>
+            )}
+            {showArchived && archivedChats.map((c) => <ChatRow key={`${c.kind}-${c.group_id}`} chat={c} onChanged={loadChats} />)}
+            {dmAndGroupChats.length === 0 && archivedChats.length === 0 ? (
+              <p className="text-gs-text-muted text-[13.5px] text-center py-16 px-6">No chats yet — tap + to message someone or start a group.</p>
+            ) : (
+              dmAndGroupChats.map((c) => <ChatRow key={`${c.kind}-${c.group_id}`} chat={c} onChanged={loadChats} />)
+            )}
+          </>
         )}
       </div>
 

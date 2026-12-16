@@ -12,13 +12,17 @@ export default function CommunityPage() {
   const [chats, setChats] = useState<ChatRowData[]>([])
   const [chatsLoading, setChatsLoading] = useState(true)
 
-  useEffect(() => {
-    if (loading) return
-    if (!portalUserId && !committeeAdminId) { setChatsLoading(false); return }
+  const loadChats = () => {
     supabase.rpc('list_my_chats').then(({ data }) => {
       setChats((data ?? []) as ChatRowData[])
       setChatsLoading(false)
     })
+  }
+
+  useEffect(() => {
+    if (loading) return
+    if (!portalUserId && !committeeAdminId) { setChatsLoading(false); return }
+    loadChats()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, portalUserId, committeeAdminId])
 
@@ -26,7 +30,7 @@ export default function CommunityPage() {
   if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to use GupShup.</div>
 
   const hasIdentity = !!(portalUserId || committeeAdminId)
-  const communityChats = chats.filter((c) => c.kind === 'general' || c.kind === 'committee')
+  const communityChats = chats.filter((c) => (c.kind === 'general' || c.kind === 'committee') && !c.archived)
 
   return (
     <div className="min-h-screen max-w-md mx-auto flex flex-col h-screen">
@@ -42,7 +46,7 @@ export default function CommunityPage() {
         ) : communityChats.length === 0 ? (
           <p className="text-gs-text-muted text-[13.5px] text-center py-16 px-6">No community chats available for this account yet.</p>
         ) : (
-          communityChats.map((c) => <ChatRow key={`${c.kind}-${c.group_id}`} chat={c} />)
+          communityChats.map((c) => <ChatRow key={`${c.kind}-${c.group_id}`} chat={c} onChanged={loadChats} />)
         )}
       </div>
 

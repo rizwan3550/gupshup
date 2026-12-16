@@ -1,6 +1,11 @@
+'use client'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { BellOff } from 'lucide-react'
+import { BellOff, Pin } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
+import { createClient } from '@/lib/supabase/client'
+import { toast } from 'sonner'
+import { friendlyError } from '@/lib/errors'
 
 export interface ChatRowData {
   group_id: string
@@ -12,6 +17,8 @@ export interface ChatRowData {
   last_created_at: string | null
   unread: boolean
   muted: boolean
+  pinned: boolean
+  archived: boolean
 }
 
 export function previewFor(c: ChatRowData) {
@@ -44,23 +51,69 @@ export function hrefForChat(c: ChatRowData) {
 // Shared by the Chats tab and the Community tab -- same row shape real
 // WhatsApp uses in both its Chats and Communities lists. The divider is
 // inset (starts after the avatar, not under it) matching that list style.
-export function ChatRow({ chat }: { chat: ChatRowData }) {
+// Long-press (like a message in the thread itself) opens a Pin/Archive
+// menu instead of navigating -- same timer + click-capture pattern as
+// ChatThread's message selection.
+export function ChatRow({ chat, onChanged }: { chat: ChatRowData; onChanged?: () => void }) {
+  const supabase = createClient()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const firedRef = useRef(false)
+
+  const onPointerDown = () => { pressTimerRef.current = setTimeout(() => { firedRef.current = true; setMenuOpen(true) }, 450) }
+  const onPointerUp = () => { if (pressTimerRef.current) { clearTimeout(pressTimerRef.current); pressTimerRef.current = null } }
+  const onClickCapture = (e: React.MouseEvent) => { if (firedRef.current) { firedRef.current = false; e.preventDefault(); e.stopPropagation() } }
+
+  const togglePin = async () => {
+    setMenuOpen(false)
+    const { error } = await supabase.rpc('set_chat_thread_pinned', { p_group_id: chat.group_id, p_pinned: !chat.pinned })
+    if (error) { toast.error(friendlyError(error)); return }
+    onChanged?.()
+  }
+  const toggleArchive = async () => {
+    setMenuOpen(false)
+    const { error } = await supabase.rpc('set_chat_thread_archived', { p_group_id: chat.group_id, p_archived: !chat.archived })
+    if (error) { toast.error(friendlyError(error)); return }
+    onChanged?.()
+  }
+
   return (
-    <Link href={hrefForChat(chat)} className="flex items-center gap-3 px-3 py-3 hover:bg-gs-surface-2 rounded-xl transition-colors">
-      <Avatar url={chat.avatar_url} name={chat.title} size={50} />
-      <div className="flex-1 min-w-0 border-b border-gs-border pb-3 -mb-3 flex flex-col gap-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <p className={`truncate ${chat.unread ? 'font-bold text-gs-text' : 'font-semibold text-gs-text'}`}>{chat.title}</p>
-          <span className="shrink-0 text-[11.5px] text-gs-text-muted">{timeLabelFor(chat.last_created_at)}</span>
+    <div className="relative">
+      <Link
+        href={hrefForChat(chat)}
+        className="flex items-center gap-3 px-3 py-3 hover:bg-gs-surface-2 rounded-xl transition-colors"
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
+        onPointerLeave={onPointerUp}
+        onClickCapture={onClickCapture}
+      >
+        <Avatar url={chat.avatar_url} name={chat.title} size={50} />
+        <div className="flex-1 min-w-0 border-b border-gs-border pb-3 -mb-3 flex flex-col gap-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className={`truncate flex items-center gap-1.5 ${chat.unread ? 'font-bold text-gs-text' : 'font-semibold text-gs-text'}`}>
+              {chat.pinned && <Pin size={12} className="text-gs-text-muted shrink-0" />}
+              {chat.title}
+            </p>
+            <span className="shrink-0 text-[11.5px] text-gs-text-muted">{timeLabelFor(chat.last_created_at)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[13px] text-gs-text-muted truncate">{previewFor(chat)}</p>
+            <span className="shrink-0 flex items-center gap-1.5">
+              {chat.muted && <BellOff size={13} className="text-gs-text-muted" />}
+              {chat.unread && <span className="w-2.5 h-2.5 rounded-full bg-gs-primary" />}
+            </span>
+          </div>
         </div>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-[13px] text-gs-text-muted truncate">{previewFor(chat)}</p>
-          <span className="shrink-0 flex items-center gap-1.5">
-            {chat.muted && <BellOff size={13} className="text-gs-text-muted" />}
-            {chat.unread && <span className="w-2.5 h-2.5 rounded-full bg-gs-primary" />}
-          </span>
+      </Link>
+      {menuOpen && (
+        <div className="fixed inset-0 z-[80]" onClick={() => setMenuOpen(false)}>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-48" onClick={(e) => e.stopPropagation()}>
+            <button onClick={togglePin} className="w-full text-left px-4 py-2.5 text-[14px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">{chat.pinned ? 'Unpin chat' : 'Pin chat'}</button>
+            <button onClick={toggleArchive} className="w-full text-left px-4 py-2.5 text-[14px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">{chat.archived ? 'Unarchive chat' : 'Archive chat'}</button>
+          </div>
         </div>
-      </div>
-    </Link>
+      )}
+    </div>
   )
 }
