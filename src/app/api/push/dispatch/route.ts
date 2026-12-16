@@ -21,7 +21,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const messaging = getFirebaseMessaging()
+  let messaging: ReturnType<typeof getFirebaseMessaging>
+  try {
+    messaging = getFirebaseMessaging()
+  } catch (err) {
+    // initializeApp()/cert() throws synchronously on a malformed
+    // FIREBASE_PRIVATE_KEY -- without this try/catch that crashes the
+    // whole function with an empty 500 and no way to diagnose it.
+    return NextResponse.json({ error: 'Firebase init failed', detail: err instanceof Error ? err.message : String(err) }, { status: 500 })
+  }
   if (!messaging) {
     // Genuinely optional -- the trigger that calls this doesn't wait on
     // the response, so failing loudly here just skips this one delivery.
