@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff } from 'lucide-react'
+import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -31,6 +31,7 @@ interface Message {
   seen: boolean
   mentions: MentionTag[] | null
   forwarded: boolean
+  edited: boolean
   pending?: boolean
   localPreviewUrl?: string
 }
@@ -214,6 +215,7 @@ export default function ChatThread({
   const [showMuted, setShowMuted] = useState(false)
   const [muted, setMuted] = useState<MutedMember[]>([])
   const [replyingTo, setReplyingTo] = useState<Message | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
   const [recordSeconds, setRecordSeconds] = useState(0)
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -294,8 +296,8 @@ export default function ChatThread({
           () => { loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }) })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
           (payload) => {
-            const row = payload.new as { id: string; body: string; deleted_at: string | null }
-            setMessages((cur) => cur.map((m) => m.id === row.id ? { ...m, body: row.body, is_deleted: !!row.deleted_at } : m))
+            const row = payload.new as { id: string; body: string; deleted_at: string | null; edited_at: string | null }
+            setMessages((cur) => cur.map((m) => m.id === row.id ? { ...m, body: row.body, is_deleted: !!row.deleted_at, edited: !!row.edited_at } : m))
           })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_reactions' }, () => { loadMessages() })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_read_marks', filter: `thread_ref_id=eq.${groupId}` }, () => { loadMessages() })
@@ -357,7 +359,7 @@ export default function ChatThread({
       is_deleted: false, reactions: [], kind, attachment_path: attachmentPath, attachment_duration_seconds: durationSeconds,
       reply_to_message_id: replyMsg?.id ?? null, reply_to_body: replyMsg?.body ?? null,
       reply_to_sender_name: replyMsg?.sender_name ?? null, reply_to_sender_avatar_url: replyMsg?.sender_avatar_url ?? null,
-      seen: false, mentions: null, forwarded: false, pending: true, localPreviewUrl,
+      seen: false, mentions: null, forwarded: false, edited: false, pending: true, localPreviewUrl,
     }
   }
 
@@ -399,6 +401,24 @@ export default function ChatThread({
       toast.error(friendlyError(e))
       setMessages((cur) => cur.filter((m) => m.id !== tempId))
       if (kind === 'text') setBody(text)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const submitEdit = async () => {
+    const id = editingId
+    const text = body.trim()
+    if (!id || !text || sending) return
+    setSending(true)
+    try {
+      const { error } = await supabase.rpc('edit_chat_message', { p_message_id: id, p_new_body: text })
+      if (error) throw error
+      setMessages((cur) => cur.map((m) => m.id === id ? { ...m, body: text, edited: true } : m))
+      setEditingId(null)
+      setBody('')
+    } catch (e) {
+      toast.error(friendlyError(e))
     } finally {
       setSending(false)
     }
@@ -554,6 +574,8 @@ export default function ChatThread({
   const canCopyAllSelected = selectedMessages.length > 0 && selectedMessages.every((m) => m.kind === 'text' && !m.is_deleted)
   const canReplySelected = selectedMessages.length === 1 && !selectedMessages[0].is_deleted && canPost
   const canMuteSelected = selectedMessages.length === 1 && canModerate && myId != null && !isMine(selectedMessages[0], myId) && !selectedMessages[0].is_deleted
+  const canEditSelected = selectedMessages.length === 1 && !selectedMessages[0].is_deleted && selectedMessages[0].kind === 'text'
+    && myId != null && isMine(selectedMessages[0], myId) && (Date.now() - new Date(selectedMessages[0].created_at).getTime()) < 15 * 60 * 1000
 
   const deleteSelected = async () => {
     const ids = [...selectedIds]
@@ -569,6 +591,11 @@ export default function ChatThread({
     const only = selectedMessages[0]
     exitSelecting()
     if (only) setReplyingTo(only)
+  }
+  const editSelected = () => {
+    const only = selectedMessages[0]
+    exitSelecting()
+    if (only) { setReplyingTo(null); setEditingId(only.id); setBody(only.body) }
   }
   const muteSelected = async () => {
     const only = selectedMessages[0]
@@ -618,6 +645,7 @@ export default function ChatThread({
             <button onClick={exitSelecting} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><ArrowLeft size={20} /></button>
             <span className="flex-1 font-sans font-bold text-gs-text">{selectedIds.size}</span>
             {canReplySelected && <button onClick={replySelected} title="Reply" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><CornerUpLeft size={18} /></button>}
+            {canEditSelected && <button onClick={editSelected} title="Edit" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Pencil size={18} /></button>}
             {canCopyAllSelected && <button onClick={copySelected} title="Copy" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Copy size={18} /></button>}
             <button onClick={() => setShowForwardModal(true)} title="Forward" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Forward size={18} /></button>
             {canMuteSelected && <button onClick={muteSelected} title="Mute this person" className="text-gs-text hover:text-amber-500 cursor-pointer p-1.5"><ShieldOff size={18} /></button>}
@@ -754,6 +782,7 @@ export default function ChatThread({
                       )}
                     </div>
                   )}
+                  {m.edited && <span className="text-[11px] font-sans italic text-gs-text-muted">edited</span>}
                   {mine && (
                     <span className="text-gs-text-muted ml-0.5" title={m.pending ? 'Sending…' : m.seen ? 'Seen' : 'Sent'}>
                       {m.pending ? <Clock size={12} /> : m.seen ? <CheckCheck size={13} className="text-sky-500" /> : <Check size={13} />}
@@ -785,6 +814,15 @@ export default function ChatThread({
 
       {canPost && (
         <>
+          {editingId && (
+            <div className="flex items-center justify-between gap-2 bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2 mb-2">
+              <div className="min-w-0 flex items-center gap-1.5">
+                <Pencil size={13} className="text-gs-primary shrink-0" />
+                <p className="text-[12.5px] font-sans font-semibold text-gs-text">Editing message</p>
+              </div>
+              <button onClick={() => { setEditingId(null); setBody('') }} className="shrink-0 text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={16} /></button>
+            </div>
+          )}
           {replyingTo && (
             <div className="flex items-center justify-between gap-2 bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2 mb-2">
               <div className="min-w-0">
@@ -819,7 +857,7 @@ export default function ChatThread({
               <input
                 value={body}
                 onChange={(e) => onBodyChange(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); editingId ? submitEdit() : send() } }}
                 placeholder={placeholder}
                 maxLength={2000}
                 className="flex-1 bg-gs-surface-2 text-gs-text placeholder:text-gs-text-muted rounded-full px-4 py-2.5 text-[15px] outline-none border-2 border-transparent focus:border-gs-primary"
@@ -828,7 +866,7 @@ export default function ChatThread({
             {recording ? (
               <button onClick={stopRecording} className="bg-red-600 text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center cursor-pointer" title="Stop recording"><Square size={16} /></button>
             ) : body.trim() ? (
-              <button onClick={() => send()} disabled={sending} className={`${accentBg} text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center disabled:opacity-50 cursor-pointer`}>
+              <button onClick={() => editingId ? submitEdit() : send()} disabled={sending} className={`${accentBg} text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center disabled:opacity-50 cursor-pointer`}>
                 <Send size={16} />
               </button>
             ) : (
