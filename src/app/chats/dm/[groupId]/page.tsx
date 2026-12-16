@@ -75,13 +75,15 @@ export default function DmThreadPage() {
           <h1 className="font-bold text-gs-text truncate">{otherName}</h1>
         </Link>
         {threadMuted && <BellOff size={14} className="text-gs-text-muted" />}
-        <button onClick={() => startCall('voice')} className="text-gs-text-muted hover:text-gs-text" aria-label="Voice call"><Phone size={20} /></button>
-        <button onClick={() => startCall('video')} className="text-gs-text-muted hover:text-gs-text" aria-label="Video call"><Video size={20} /></button>
-        <button onClick={() => setOverflowOpen((o) => !o)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-1 -m-1" aria-label="More options">
-          <MoreVertical size={20} />
-        </button>
+        <div className="flex items-center gap-4">
+          <button onClick={() => startCall('voice')} className="text-gs-text-muted hover:text-gs-text p-1" aria-label="Voice call"><Phone size={20} /></button>
+          <button onClick={() => startCall('video')} className="text-gs-text-muted hover:text-gs-text p-1" aria-label="Video call"><Video size={20} /></button>
+          <button onClick={() => setOverflowOpen((o) => !o)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-1" aria-label="More options">
+            <MoreVertical size={20} />
+          </button>
+        </div>
         {overflowOpen && (
-          <div className="absolute z-20 top-9 right-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-52">
+          <div className="absolute z-20 top-9 right-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-52 select-none">
             <button onClick={() => { chatRef.current?.openSearch(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
               <SearchIcon size={15} className="text-gs-text-muted" /> Search
             </button>
@@ -123,6 +125,7 @@ export default function DmThreadPage() {
         canPost={!blocked}
         noPostMessage="You blocked this person — unblock them to send a message"
         hideOverflowTrigger
+        showSenderHeader={false}
         onMutedChange={setThreadMuted}
         accentBg="bg-gs-primary"
         placeholder="Message…"

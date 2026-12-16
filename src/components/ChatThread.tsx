@@ -330,12 +330,13 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   canPost?: boolean
   noPostMessage?: string
   hideOverflowTrigger?: boolean
+  showSenderHeader?: boolean
   onMutedChange?: (muted: boolean) => void
   accentBg: string
   placeholder: string
   emptyText: string
 }>(function ChatThread({
-  groupId, myId, canModerate, canPost = true, noPostMessage, hideOverflowTrigger, onMutedChange, accentBg, placeholder, emptyText,
+  groupId, myId, canModerate, canPost = true, noPostMessage, hideOverflowTrigger, showSenderHeader = true, onMutedChange, accentBg, placeholder, emptyText,
 }, ref) {
   const supabase = createClient()
   const [messages, setMessages] = useState<Message[]>([])
@@ -908,7 +909,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
             <MoreVertical size={18} />
           </button>
           {overflowOpen && (
-            <div className="absolute z-20 top-7 right-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-52">
+            <div className="absolute z-20 top-7 right-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-52 select-none">
               <button onClick={() => { setSearchOpen(true); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
                 <SearchIcon size={15} className="text-gs-text-muted" /> Search
               </button>
@@ -970,20 +971,12 @@ const ChatThread = forwardRef<ChatThreadHandle, {
               onPointerLeave={onBubblePointerUp}
               onClickCapture={(e) => onBubbleClickCapture(m, e)}
             >
-              <div className={`flex items-center gap-1.5 mb-0.5 ${mine ? 'flex-row-reverse' : 'flex-row'}`}>
-                <Avatar url={m.sender_avatar_url} name={m.sender_name} size={18} />
-                {/* Name and time are separate flex children, each its own
-                    bidi run, instead of one span mixing Urdu (RTL) and the
-                    time (LTR) -- that mix let Android's WebView reorder the
-                    whole run and put "PM" on the name's side. Flexbox order
-                    is unaffected by Unicode bidi, so this ordering holds
-                    regardless of script. */}
-                <span className="flex items-center gap-1 text-[11.5px] text-gs-text-muted font-sans">
-                  <span>{m.sender_name ?? '—'}</span>
-                  <span>·</span>
-                  <span dir="ltr">{timeLabel(m.created_at)}</span>
-                </span>
-              </div>
+              {showSenderHeader && (
+                <div className={`flex items-center gap-1.5 mb-0.5 ${mine ? 'flex-row-reverse' : 'flex-row'}`}>
+                  <Avatar url={m.sender_avatar_url} name={m.sender_name} size={18} />
+                  <span className="text-[11.5px] text-gs-text-muted font-sans">{m.sender_name ?? '—'}</span>
+                </div>
+              )}
 
               {m.reply_to_message_id && !m.is_deleted && (
                 <div className={`text-[11.5px] font-sans px-2.5 py-1 mb-0.5 rounded-lg border-l-2 max-w-[75%] truncate ${mine ? 'border-white/60 bg-white/10 text-white/80' : 'border-gs-border bg-gs-surface-2 text-gs-text-muted'}`}>
@@ -1013,6 +1006,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                           <span className="text-[14px]">{call.call_kind === 'video' ? 'Video call' : 'Voice call'}</span>
                           <span className={`text-[11.5px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{formatCallOutcome(call.outcome, call.duration_seconds)}</span>
                         </div>
+                        <span className={`self-end text-[10px] select-none ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
                       </div>
                     )
                   })() : (
@@ -1023,10 +1017,18 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                             m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2 shadow-none' : mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'
                           }`
                     }>
-                      {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine, searchQuery) : (
+                      {m.is_deleted ? m.body : m.kind === 'text' ? (
+                        <>
+                          {renderBody(m.body, m.mentions, mine, searchQuery)}
+                          <span className={`float-right ml-2 mt-1 text-[10px] select-none ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
+                        </>
+                      ) : (
                         <div className="flex flex-col gap-1">
                           <AttachmentView path={m.attachment_path ?? ''} kind={m.kind as 'image' | 'voice'} duration={m.attachment_duration_seconds} localPreviewUrl={m.localPreviewUrl} />
-                          {m.body && <span className="px-2 pb-1">{renderBody(m.body, m.mentions, mine, searchQuery)}</span>}
+                          <span className="px-2 pb-1 flex items-end justify-between gap-2">
+                            {m.body && <span className="flex-1">{renderBody(m.body, m.mentions, mine, searchQuery)}</span>}
+                            <span className={`shrink-0 text-[10px] select-none ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
+                          </span>
                         </div>
                       )}
                     </div>
