@@ -11,16 +11,15 @@ import { createClient } from '@/lib/supabase/client'
 // OS permission dialog on first open.
 const isNativeAndroid = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
 
-// GupShup has no Firebase project yet (parked pending the user's Firebase
-// console handoff -- see migration 1059's own header). Without a
-// google-services.json, there is no native FirebaseApp instance, and
-// PushNotifications.register() calls straight into
+// Without a google-services.json, there is no native FirebaseApp instance,
+// and PushNotifications.register() calls straight into
 // FirebaseMessaging.getInstance() on the native side -- which throws
 // IllegalStateException synchronously on Capacitor's own "CapacitorPlugins"
 // handler thread, outside any JS try/catch, and crashes the whole app
-// (confirmed via a real-device logcat crash trace, not a guess). Flip this
-// to true only once google-services.json actually exists in android/app/.
-const PUSH_NOTIFICATIONS_READY = false
+// (confirmed via a real-device logcat crash trace, not a guess). Firebase
+// handoff is done (android/app/google-services.json + server env vars),
+// so this is on for real now.
+const PUSH_NOTIFICATIONS_READY = true
 
 export function usePushNotifications(owner: { portalUserId?: string | null; adminUserId?: string | null } | null) {
   const registered = useRef(false)

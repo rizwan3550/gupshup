@@ -9,7 +9,7 @@ import { LoadingDots } from '@/components/LoadingDots'
 import { Avatar } from '@/components/Avatar'
 import { BottomNav } from '@/components/BottomNav'
 
-const APP_VERSION = '1.7'
+const APP_VERSION = '1.8'
 
 export default function SettingsPage() {
   const supabase = createClient()
