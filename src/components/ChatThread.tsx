@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck } from 'lucide-react'
+import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
 import { Avatar } from '@/components/Avatar'
+import { ForwardModal, ForwardableMessage } from '@/components/ForwardModal'
 
 interface Reaction { emoji: string; count: number; reacted_by_me: boolean }
 interface MentionTag { id: string; name: string; avatar_url: string | null }
@@ -29,6 +30,8 @@ interface Message {
   reply_to_sender_avatar_url: string | null
   seen: boolean
   mentions: MentionTag[] | null
+  forwarded: boolean
+  pending?: boolean
 }
 interface MutedMember { key: string; portal_user_id: string | null; admin_user_id: string | null; name: string | null; reason: string | null }
 interface MemberOption { id: string; name: string; is_portal: boolean; avatar_url: string | null }
@@ -170,6 +173,11 @@ export default function ChatThread({
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionResults, setMentionResults] = useState<MemberOption[]>([])
   const [pendingMentions, setPendingMentions] = useState<(MemberOption)[]>([])
+  const [selecting, setSelecting] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [showForwardModal, setShowForwardModal] = useState(false)
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const longPressFiredRef = useRef(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
@@ -246,23 +254,47 @@ export default function ChatThread({
     if (sending) return
     setSending(true)
     const text = body.trim()
-    const replyId = replyingTo?.id ?? null
+    const replyMsg = replyingTo
     const mentionedPortalIds = pendingMentions.filter((m) => m.is_portal).map((m) => m.id)
     const mentionedAdminIds = pendingMentions.filter((m) => !m.is_portal).map((m) => m.id)
     setBody('')
     setReplyingTo(null)
     setPendingMentions([])
     setMentionQuery(null)
+
+    // Optimistic local echo -- without this, the message only appeared
+    // once Realtime's INSERT event arrived AND a second full
+    // get_chat_messages() round trip resolved, which could take a couple
+    // seconds and read as "WhatsApp is instant, ours is slow." The
+    // temp row is replaced the moment loadMessages() runs below (its
+    // tempId never matches a real server id, so it just disappears once
+    // the real one, with the same body/timing, is in the fresh list).
+    const tempId = `pending-${crypto.randomUUID()}`
+    const priorMine = [...messages].reverse().find((mm) => myId != null && isMine(mm, myId))
+    const optimistic: Message = {
+      id: tempId, body: text, created_at: new Date().toISOString(),
+      sender_portal_user_id: priorMine?.sender_portal_user_id ?? null,
+      sender_admin_user_id: priorMine?.sender_admin_user_id ?? null,
+      sender_name: priorMine?.sender_name ?? null, sender_avatar_url: priorMine?.sender_avatar_url ?? null,
+      is_deleted: false, reactions: [], kind, attachment_path: attachmentPath, attachment_duration_seconds: durationSeconds,
+      reply_to_message_id: replyMsg?.id ?? null, reply_to_body: replyMsg?.body ?? null,
+      reply_to_sender_name: replyMsg?.sender_name ?? null, reply_to_sender_avatar_url: replyMsg?.sender_avatar_url ?? null,
+      seen: false, mentions: null, forwarded: false, pending: true,
+    }
+    setMessages((cur) => [...cur, optimistic])
+
     try {
       const { error } = await supabase.rpc('post_community_chat_message', {
-        p_group_id: groupId, p_body: text, p_reply_to_message_id: replyId,
+        p_group_id: groupId, p_body: text, p_reply_to_message_id: replyMsg?.id ?? null,
         p_kind: kind, p_attachment_path: attachmentPath, p_attachment_duration_seconds: durationSeconds,
         p_mentioned_portal_ids: mentionedPortalIds.length ? mentionedPortalIds : null,
         p_mentioned_admin_ids: mentionedAdminIds.length ? mentionedAdminIds : null,
       })
       if (error) throw error
+      loadMessages()
     } catch (e) {
       toast.error(friendlyError(e))
+      setMessages((cur) => cur.filter((m) => m.id !== tempId))
       if (kind === 'text') setBody(text)
     } finally {
       setSending(false)
@@ -363,6 +395,64 @@ export default function ChatThread({
     setMessages((cur) => cur.map((m) => m.id === messageId ? { ...m, body: '[message deleted]', is_deleted: true } : m))
   }
 
+  // WhatsApp-style long-press selection: pressing a bubble for ~450ms
+  // enters selection mode (top bar replaces the normal header) instead of
+  // the old always-visible per-bubble reply/delete icons, which cluttered
+  // every row. A short tap right after the timer fires must NOT also
+  // toggle the selection off -- longPressFiredRef absorbs that one click.
+  const exitSelecting = () => { setSelecting(false); setSelectedIds(new Set()) }
+  const toggleSelect = (id: string) => {
+    setSelectedIds((cur) => {
+      const next = new Set(cur)
+      if (next.has(id)) next.delete(id); else next.add(id)
+      if (next.size === 0) setSelecting(false)
+      return next
+    })
+  }
+  const startSelecting = (id: string) => {
+    longPressFiredRef.current = true
+    setSelecting(true)
+    setSelectedIds(new Set([id]))
+  }
+  const onBubblePointerDown = (m: Message) => {
+    if (m.is_deleted || m.pending || selecting) return
+    longPressTimerRef.current = setTimeout(() => startSelecting(m.id), 450)
+  }
+  const onBubblePointerUp = () => {
+    if (longPressTimerRef.current) { clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null }
+  }
+  const onBubbleClickCapture = (m: Message, e: React.MouseEvent) => {
+    if (longPressFiredRef.current) { longPressFiredRef.current = false; e.preventDefault(); e.stopPropagation(); return }
+    if (selecting) { e.preventDefault(); e.stopPropagation(); if (!m.is_deleted) toggleSelect(m.id) }
+  }
+
+  const selectedMessages = messages.filter((m) => selectedIds.has(m.id))
+  const canDeleteAllSelected = selectedMessages.length > 0 && selectedMessages.every((m) => !m.is_deleted && (isMine(m, myId ?? '') || canModerate))
+  const canCopyAllSelected = selectedMessages.length > 0 && selectedMessages.every((m) => m.kind === 'text' && !m.is_deleted)
+  const canReplySelected = selectedMessages.length === 1 && !selectedMessages[0].is_deleted && canPost
+  const canMuteSelected = selectedMessages.length === 1 && canModerate && myId != null && !isMine(selectedMessages[0], myId) && !selectedMessages[0].is_deleted
+
+  const deleteSelected = async () => {
+    const ids = [...selectedIds]
+    exitSelecting()
+    await Promise.allSettled(ids.map((id) => remove(id)))
+  }
+  const copySelected = async () => {
+    const text = messages.filter((m) => selectedIds.has(m.id)).map((m) => m.body).join('\n')
+    exitSelecting()
+    try { await navigator.clipboard.writeText(text); toast.success('Copied') } catch { toast.error('Could not copy') }
+  }
+  const replySelected = () => {
+    const only = selectedMessages[0]
+    exitSelecting()
+    if (only) setReplyingTo(only)
+  }
+  const muteSelected = async () => {
+    const only = selectedMessages[0]
+    exitSelecting()
+    if (only) await muteSender(only)
+  }
+
   const muteSender = async (m: Message) => {
     const reason = window.prompt('Reason for muting (optional):') ?? ''
     const { error } = await supabase.rpc('mute_chat_member', {
@@ -391,6 +481,28 @@ export default function ChatThread({
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
+      {selecting && (
+        <div className="fixed inset-x-0 top-0 z-[60] bg-gs-surface-2 border-b border-gs-border pt-[env(safe-area-inset-top,0px)]">
+          <div className="max-w-2xl mx-auto flex items-center gap-1 px-2 py-2.5">
+            <button onClick={exitSelecting} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><ArrowLeft size={20} /></button>
+            <span className="flex-1 font-sans font-bold text-gs-text">{selectedIds.size}</span>
+            {canReplySelected && <button onClick={replySelected} title="Reply" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><CornerUpLeft size={18} /></button>}
+            {canCopyAllSelected && <button onClick={copySelected} title="Copy" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Copy size={18} /></button>}
+            <button onClick={() => setShowForwardModal(true)} title="Forward" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Forward size={18} /></button>
+            {canMuteSelected && <button onClick={muteSelected} title="Mute this person" className="text-gs-text hover:text-amber-500 cursor-pointer p-1.5"><ShieldOff size={18} /></button>}
+            {canDeleteAllSelected && <button onClick={deleteSelected} title="Delete" className="text-gs-text hover:text-red-500 cursor-pointer p-1.5"><Trash2 size={18} /></button>}
+          </div>
+        </div>
+      )}
+
+      {showForwardModal && (
+        <ForwardModal
+          messages={selectedMessages.map((m): ForwardableMessage => ({ id: m.id, body: m.body, kind: m.kind, attachment_path: m.attachment_path, attachment_duration_seconds: m.attachment_duration_seconds }))}
+          onClose={() => setShowForwardModal(false)}
+          onDone={() => { setShowForwardModal(false); exitSelecting() }}
+        />
+      )}
+
       {canModerate && (
         <div className="flex justify-end mb-2">
           <button onClick={openMuted} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
@@ -411,9 +523,18 @@ export default function ChatThread({
           <p className="text-center text-gs-text-muted font-sans text-[13.5px] py-8">{emptyText}</p>
         ) : messages.map((m) => {
           const mine = myId != null && isMine(m, myId)
-          const canDeleteThis = !m.is_deleted && (mine || canModerate)
+          const isSelected = selectedIds.has(m.id)
           return (
-            <div key={m.id} className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
+            <div
+              key={m.id}
+              className={`group flex flex-col ${mine ? 'items-end' : 'items-start'} -mx-4 px-4 py-0.5 ${isSelected ? 'bg-gs-primary/15' : ''}`}
+              style={{ WebkitTouchCallout: 'none' }}
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={() => onBubblePointerDown(m)}
+              onPointerUp={onBubblePointerUp}
+              onPointerLeave={onBubblePointerUp}
+              onClickCapture={(e) => onBubbleClickCapture(m, e)}
+            >
               <div className={`flex items-center gap-1.5 mb-0.5 ${mine ? 'flex-row-reverse' : 'flex-row'}`}>
                 <Avatar url={m.sender_avatar_url} name={m.sender_name} size={18} />
                 <span dir="ltr" className="text-[11.5px] text-gs-text-muted font-sans">{m.sender_name ?? '—'} · {timeLabel(m.created_at)}</span>
@@ -426,46 +547,43 @@ export default function ChatThread({
               )}
 
               <div className="flex items-center gap-1.5 max-w-[85%]">
-                {mine && canPost && !m.is_deleted && (
-                  <button onClick={() => setReplyingTo(m)} title="Reply" className="text-gs-text-muted hover:text-gs-text transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
+                {selecting && (
+                  <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${isSelected ? 'bg-gs-primary border-gs-primary' : 'border-gs-text-muted'}`}>
+                    {isSelected && <Check size={13} className="text-white" />}
+                  </span>
                 )}
-                {mine && canDeleteThis && (
-                  <button onClick={() => remove(m.id)} className="text-gs-text-muted hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
-                )}
-                <div className={
-                  !m.is_deleted && m.kind === 'text' && isEmojiOnlyShort(m.body)
-                    ? 'font-sans text-[42px] leading-tight whitespace-pre-wrap break-words'
-                    : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words ${m.kind === 'text' ? 'px-3.5 py-2' : 'p-1.5'} ${
-                        m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2' : mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'
-                      }`
-                }>
-                  {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine) : (
-                    <div className="flex flex-col gap-1">
-                      <AttachmentView path={m.attachment_path!} kind={m.kind} duration={m.attachment_duration_seconds} />
-                      {m.body && <span className="px-2 pb-1">{renderBody(m.body, m.mentions, mine)}</span>}
-                    </div>
+                <div className="flex flex-col">
+                  {m.forwarded && !m.is_deleted && (
+                    <span className="flex items-center gap-1 text-[11px] font-sans italic text-gs-text-muted mb-0.5">
+                      <Forward size={11} /> Forwarded
+                    </span>
                   )}
+                  <div className={
+                    !m.is_deleted && m.kind === 'text' && isEmojiOnlyShort(m.body)
+                      ? 'font-sans text-[42px] leading-tight whitespace-pre-wrap break-words'
+                      : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words ${m.kind === 'text' ? 'px-3.5 py-2' : 'p-1.5'} ${
+                          m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2' : mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'
+                        }`
+                  }>
+                    {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine) : (
+                      <div className="flex flex-col gap-1">
+                        <AttachmentView path={m.attachment_path!} kind={m.kind} duration={m.attachment_duration_seconds} />
+                        {m.body && <span className="px-2 pb-1">{renderBody(m.body, m.mentions, mine)}</span>}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                {!mine && canPost && !m.is_deleted && (
-                  <button onClick={() => setReplyingTo(m)} title="Reply" className="text-gs-text-muted hover:text-gs-text transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
-                )}
-                {!mine && canDeleteThis && (
-                  <button onClick={() => remove(m.id)} title="Delete (moderation)" className="text-gs-text-muted hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
-                )}
-                {!mine && canModerate && !m.is_deleted && (
-                  <button onClick={() => muteSender(m)} title="Mute this person" className="text-gs-text-muted hover:text-amber-600 transition-opacity cursor-pointer shrink-0"><ShieldOff size={13} /></button>
-                )}
               </div>
 
               {!m.is_deleted && (
                 <div className="flex items-center gap-1 mt-1 flex-wrap">
-                  {(m.reactions ?? []).map((r) => (
+                  {!m.pending && (m.reactions ?? []).map((r) => (
                     <button key={r.emoji} onClick={() => react(m.id, r.emoji)}
                       className={`text-[12px] font-sans px-1.5 py-0.5 rounded-full border cursor-pointer ${r.reacted_by_me ? 'bg-gs-primary/20 border-gs-primary/50 text-gs-text' : 'bg-gs-surface-2 border-gs-border text-gs-text hover:bg-gs-surface'}`}>
                       {r.emoji} {r.count}
                     </button>
                   ))}
-                  {canPost && (
+                  {canPost && !m.pending && (
                     <div className="relative">
                       <button onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-0.5"><SmilePlus size={14} /></button>
                       {pickerFor === m.id && (
@@ -478,8 +596,8 @@ export default function ChatThread({
                     </div>
                   )}
                   {mine && (
-                    <span className="text-gs-text-muted ml-0.5" title={m.seen ? 'Seen' : 'Sent'}>
-                      {m.seen ? <CheckCheck size={13} className="text-sky-500" /> : <Check size={13} />}
+                    <span className="text-gs-text-muted ml-0.5" title={m.pending ? 'Sending…' : m.seen ? 'Seen' : 'Sent'}>
+                      {m.pending ? <Clock size={12} /> : m.seen ? <CheckCheck size={13} className="text-sky-500" /> : <Check size={13} />}
                     </span>
                   )}
                 </div>
