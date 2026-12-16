@@ -198,6 +198,10 @@ export default function ChatThread({
   const [showForwardModal, setShowForwardModal] = useState(false)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressFiredRef = useRef(false)
+  const [typingIds, setTypingIds] = useState<Set<string>>(new Set())
+  const typingTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  const channelRef = useRef<RealtimeChannel | null>(null)
+  const lastTypingSentRef = useRef(0)
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
@@ -252,7 +256,24 @@ export default function ChatThread({
           })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_reactions' }, () => { loadMessages() })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_read_marks', filter: `thread_ref_id=eq.${groupId}` }, () => { loadMessages() })
+        .on('broadcast', { event: 'typing' }, ({ payload }) => {
+          const id = (payload as { id?: string })?.id
+          if (!id || id === myId) return
+          setTypingIds((cur) => new Set(cur).add(id))
+          const timeouts = typingTimeoutsRef.current
+          const existing = timeouts.get(id)
+          if (existing) clearTimeout(existing)
+          // No explicit "stopped typing" broadcast -- each typing event
+          // just refreshes a 3s expiry, same idea WhatsApp's own
+          // ephemeral typing signal uses, so a dropped final event
+          // (tab closed, network blip) can't leave the indicator stuck.
+          timeouts.set(id, setTimeout(() => {
+            setTypingIds((cur) => { const next = new Set(cur); next.delete(id); return next })
+            timeouts.delete(id)
+          }, 3000))
+        })
         .subscribe()
+      channelRef.current = channel
     })()
 
     // dhab-pari's own "live" screens (useRealtimeRefresh.ts,
@@ -263,7 +284,14 @@ export default function ChatThread({
     // websocket/auth-refresh race above still drops an event.
     const pollIv = setInterval(() => loadMessages(), 5000)
 
-    return () => { cancelled = true; authListener.subscription.unsubscribe(); clearInterval(pollIv); if (channel) supabase.removeChannel(channel) }
+    return () => {
+      cancelled = true; authListener.subscription.unsubscribe(); clearInterval(pollIv)
+      if (channel) supabase.removeChannel(channel)
+      channelRef.current = null
+      typingTimeoutsRef.current.forEach((t) => clearTimeout(t))
+      typingTimeoutsRef.current.clear()
+      setTypingIds(new Set())
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId])
 
@@ -347,6 +375,13 @@ export default function ChatThread({
     setBody(val)
     const match = val.match(/@(\w*)$/)
     setMentionQuery(match ? match[1] : null)
+    if (val.trim() && myId != null) {
+      const now = Date.now()
+      if (now - lastTypingSentRef.current > 2000) {
+        lastTypingSentRef.current = now
+        channelRef.current?.send({ type: 'broadcast', event: 'typing', payload: { id: myId } })
+      }
+    }
   }
   const selectMention = (opt: MemberOption) => {
     setBody((cur) => cur.replace(/@(\w*)$/, `@${opt.name} `))
@@ -521,6 +556,14 @@ export default function ChatThread({
     setMuted((cur) => cur.filter((x) => x.key !== m.key))
   }
 
+  // Best-effort name for whoever's typing: looked up from their past
+  // messages in this thread rather than a dedicated lookup call, since
+  // the broadcast payload only carries their id. Falls back to a plain
+  // "typing…" bubble (no name) if they haven't posted here yet.
+  const typingNames = [...typingIds]
+    .map((id) => [...messages].reverse().find((m) => m.sender_portal_user_id === id || m.sender_admin_user_id === id)?.sender_name)
+    .filter((n): n is string => !!n)
+
   if (loading) return <div className="text-center py-16 text-gs-text-muted font-sans text-[14px]">Loading…</div>
 
   return (
@@ -659,6 +702,18 @@ export default function ChatThread({
             </div>
           )
         })}
+        {typingIds.size > 0 && (
+          <div className="flex items-center gap-1.5 bg-gs-surface-2 rounded-2xl px-3.5 py-2.5 w-fit">
+            <span className="text-[12.5px] font-sans text-gs-text-muted">
+              {typingNames.length > 0 ? `${typingNames.slice(0, 2).join(', ')} typing` : 'typing'}
+            </span>
+            <span className="flex gap-0.5">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="w-1.5 h-1.5 rounded-full bg-gs-text-muted animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
+              ))}
+            </span>
+          </div>
+        )}
         <div ref={bottomRef} />
       </div>
 
