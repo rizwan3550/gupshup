@@ -2,7 +2,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin } from 'lucide-react'
+import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -30,6 +30,8 @@ interface Message {
   reply_to_body: string | null
   reply_to_sender_name: string | null
   reply_to_sender_avatar_url: string | null
+  reply_to_kind: string | null
+  reply_to_attachment_path: string | null
   seen: boolean
   mentions: MentionTag[] | null
   forwarded: boolean
@@ -128,6 +130,19 @@ function extFor(file: File) {
   const fromName = file.name.split('.').pop()
   if (fromName && fromName.length <= 5) return fromName.toLowerCase()
   return file.type.split('/')[1] ?? 'bin'
+}
+
+// A dropped wifi/mobile-data connection mid-upload surfaces as a plain
+// "failed to fetch" with no retry from the Supabase client itself. One
+// automatic retry after a short pause covers the common transient blip
+// instead of making the user notice the toast and tap attach again.
+async function withUploadRetry<T>(attempt: () => Promise<T>): Promise<T> {
+  try {
+    return await attempt()
+  } catch {
+    await new Promise((r) => setTimeout(r, 1200))
+    return attempt()
+  }
 }
 
 // WhatsApp never uploads the original camera file -- it resizes and
@@ -341,6 +356,29 @@ function MediaThumb({ path, kind, duration }: { path: string; kind: 'image' | 'v
   )
 }
 
+// Small image preview for a reply-quote -- WhatsApp shows the actual
+// thumbnail of the photo being replied to, not just "Photo" as text.
+function ReplyThumb({ path }: { path: string }) {
+  const supabase = createClient()
+  const [url, setUrl] = useState<string | null>(() => readSignedUrlCache(path)?.url ?? null)
+
+  useEffect(() => {
+    if (url) return
+    let cancelled = false
+    supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS).then(({ data }) => {
+      if (cancelled || !data?.signedUrl) return
+      writeSignedUrlCache(path, data.signedUrl, Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000)
+      setUrl(data.signedUrl)
+    })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path])
+
+  if (!url) return <div className="w-9 h-9 rounded-md bg-gs-surface-2 animate-pulse shrink-0" />
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt="" className="w-9 h-9 rounded-md object-cover shrink-0" />
+}
+
 function FileBubble({ path, fileName, fileSizeBytes, mine, time }: { path: string; fileName: string | null; fileSizeBytes: number | null; mine: boolean; time: string }) {
   const supabase = createClient()
   const [url, setUrl] = useState<string | null>(() => readSignedUrlCache(path)?.url ?? null)
@@ -367,7 +405,7 @@ function FileBubble({ path, fileName, fileSizeBytes, mine, time }: { path: strin
     >
       <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${mine ? 'bg-white/15' : 'bg-gs-bg'}`}><FileText size={20} /></span>
       <span className="flex-1 min-w-0">
-        <span className="block truncate text-[13.5px]">{fileName ?? 'Document'}</span>
+        <span className="block truncate text-[14.5px] font-medium">{fileName ?? 'Document'}</span>
         <span className={`block text-[11px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{formatFileSize(fileSizeBytes)}</span>
       </span>
       {time && <span className={`shrink-0 text-[10px] select-none self-end ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{time}</span>}
@@ -600,6 +638,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       attachment_file_name: fileName ?? null, attachment_file_size_bytes: fileSizeBytes ?? null,
       reply_to_message_id: replyMsg?.id ?? null, reply_to_body: replyMsg?.body ?? null,
       reply_to_sender_name: replyMsg?.sender_name ?? null, reply_to_sender_avatar_url: replyMsg?.sender_avatar_url ?? null,
+      reply_to_kind: replyMsg?.kind ?? null, reply_to_attachment_path: replyMsg?.attachment_path ?? null,
       seen: false, mentions: null, forwarded: false, edited: false, pending: true, localPreviewUrl,
     }
   }
@@ -713,8 +752,10 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     try {
       const { blob, ext } = await compressImage(file)
       const path = `${groupId}/${crypto.randomUUID()}.${ext}`
-      const { error: upErr } = await supabase.storage.from('chat_media').upload(path, blob, { contentType: blob.type || 'image/jpeg' })
-      if (upErr) throw upErr
+      await withUploadRetry(async () => {
+        const { error: upErr } = await supabase.storage.from('chat_media').upload(path, blob, { contentType: blob.type || 'image/jpeg' })
+        if (upErr) throw upErr
+      })
       await send('image', path, null, tempId)
     } catch (e) {
       toast.error(friendlyError(e))
@@ -736,8 +777,10 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     setMessages((cur) => [...cur, buildOptimisticMessage(tempId, 'file', '', null, null, replyingTo, undefined, file.name, file.size)])
     try {
       const path = `${groupId}/${crypto.randomUUID()}.${ext}`
-      const { error: upErr } = await supabase.storage.from('chat_media').upload(path, file, { contentType: file.type || 'application/octet-stream' })
-      if (upErr) throw upErr
+      await withUploadRetry(async () => {
+        const { error: upErr } = await supabase.storage.from('chat_media').upload(path, file, { contentType: file.type || 'application/octet-stream' })
+        if (upErr) throw upErr
+      })
       await send('file', path, null, tempId, file.name, file.size)
     } catch (e) {
       toast.error(friendlyError(e))
@@ -755,8 +798,20 @@ const ChatThread = forwardRef<ChatThreadHandle, {
         const payload = JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude })
         await send('location', null, null, undefined, null, null, payload)
       },
-      () => { toast.error('Could not get your location'); setSending(false) },
-      { enableHighAccuracy: true, timeout: 10000 },
+      (err) => {
+        const message = err.code === err.PERMISSION_DENIED
+          ? 'Location access is blocked for this app — enable it in your browser/app settings'
+          : err.code === err.TIMEOUT
+            ? "Couldn't get a location fix in time — try again somewhere with a clearer GPS/network signal"
+            : 'Could not determine your location right now'
+        toast.error(message)
+        setSending(false)
+      },
+      // A first-fix GPS lock indoors or on a weak signal routinely takes
+      // longer than 10s -- that was timing out before any fix came back.
+      // maximumAge lets a position cached in the last minute answer
+      // instantly instead of forcing a fresh fix every time.
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 },
     )
   }
 
@@ -779,8 +834,10 @@ const ChatThread = forwardRef<ChatThreadHandle, {
         setMessages((cur) => [...cur, buildOptimisticMessage(tempId, 'voice', '', null, Math.round(durationSeconds), replyingTo, localPreviewUrl)])
         try {
           const path = `${groupId}/${crypto.randomUUID()}.webm`
-          const { error: upErr } = await supabase.storage.from('chat_media').upload(path, blob, { contentType: 'audio/webm' })
-          if (upErr) throw upErr
+          await withUploadRetry(async () => {
+            const { error: upErr } = await supabase.storage.from('chat_media').upload(path, blob, { contentType: 'audio/webm' })
+            if (upErr) throw upErr
+          })
           await send('voice', path, Math.round(durationSeconds), tempId)
         } catch (e) {
           toast.error(friendlyError(e))
@@ -807,6 +864,8 @@ const ChatThread = forwardRef<ChatThreadHandle, {
 
   const react = async (messageId: string, emoji: string) => {
     setPickerFor(null)
+    setSelecting(false)
+    setSelectedIds(new Set())
     const { error } = await supabase.rpc('toggle_chat_reaction', { p_message_id: messageId, p_emoji: emoji })
     if (error) toast.error(friendlyError(error))
     else loadMessages()
@@ -823,7 +882,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   // the old always-visible per-bubble reply/delete icons, which cluttered
   // every row. A short tap right after the timer fires must NOT also
   // toggle the selection off -- longPressFiredRef absorbs that one click.
-  const exitSelecting = () => { setSelecting(false); setSelectedIds(new Set()) }
+  const exitSelecting = () => { setSelecting(false); setSelectedIds(new Set()); setPickerFor(null) }
   const toggleSelect = (id: string) => {
     setSelectedIds((cur) => {
       const next = new Set(cur)
@@ -832,14 +891,17 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       return next
     })
   }
-  const startSelecting = (id: string) => {
+  const startSelecting = (m: Message) => {
     longPressFiredRef.current = true
     setSelecting(true)
-    setSelectedIds(new Set([id]))
+    setSelectedIds(new Set([m.id]))
+    // WhatsApp shows the quick-react row only as part of this long-press
+    // gesture, not as an always-visible button under every message.
+    if (canPost) setPickerFor(m.id)
   }
   const onBubblePointerDown = (m: Message) => {
     if (m.is_deleted || m.pending || m.kind === 'call' || selecting) return
-    longPressTimerRef.current = setTimeout(() => startSelecting(m.id), 450)
+    longPressTimerRef.current = setTimeout(() => startSelecting(m), 450)
   }
   const onBubblePointerUp = () => {
     if (longPressTimerRef.current) { clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null }
@@ -963,7 +1025,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     <div className="flex flex-col flex-1 min-h-0">
       {selecting && (
         <div className="fixed inset-x-0 top-0 z-[60] bg-gs-surface-2 border-b border-gs-border pt-[env(safe-area-inset-top,0px)]">
-          <div className="max-w-2xl mx-auto flex items-center gap-1 px-2 py-2.5">
+          <div className="max-w-2xl mx-auto flex items-center gap-3 px-3 py-2.5">
             <button onClick={exitSelecting} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><ArrowLeft size={20} /></button>
             <span className="flex-1 font-sans font-bold text-gs-text">{selectedIds.size}</span>
             {canReplySelected && <button onClick={replySelected} title="Reply" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><CornerUpLeft size={18} /></button>}
@@ -1069,7 +1131,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
             <div
               key={m.id}
               ref={(el) => { if (el) messageRefs.current.set(m.id, el); else messageRefs.current.delete(m.id) }}
-              className={`group flex flex-col ${mine ? 'items-end' : 'items-start'} -mx-4 px-4 py-0.5 rounded-lg ${isSelected ? 'bg-gs-primary/15' : isCurrentSearchMatch ? 'bg-yellow-300/10 ring-1 ring-yellow-400/60' : ''}`}
+              className={`relative group flex flex-col ${mine ? 'items-end' : 'items-start'} -mx-4 px-4 py-0.5 rounded-lg ${isSelected ? 'bg-gs-primary/15' : isCurrentSearchMatch ? 'bg-yellow-300/10 ring-1 ring-yellow-400/60' : ''}`}
               style={{ WebkitTouchCallout: 'none' }}
               onContextMenu={(e) => e.preventDefault()}
               onPointerDown={() => onBubblePointerDown(m)}
@@ -1085,8 +1147,14 @@ const ChatThread = forwardRef<ChatThreadHandle, {
               )}
 
               {m.reply_to_message_id && !m.is_deleted && (
-                <div className={`text-[11.5px] font-sans px-2.5 py-1 mb-0.5 rounded-lg border-l-2 max-w-[75%] truncate ${mine ? 'border-white/60 bg-white/10 text-white/80' : 'border-gs-border bg-gs-surface-2 text-gs-text-muted'}`}>
-                  <span className="font-semibold">{m.reply_to_sender_name ?? '—'}: </span>{m.reply_to_body}
+                <div className={`flex items-center gap-2 text-[11.5px] font-sans px-2.5 py-1 mb-0.5 rounded-lg border-l-2 max-w-[75%] ${mine ? 'border-white/60 bg-white/10 text-white/80' : 'border-gs-border bg-gs-surface-2 text-gs-text-muted'}`}>
+                  {m.reply_to_kind === 'image' && m.reply_to_attachment_path && <ReplyThumb path={m.reply_to_attachment_path} />}
+                  <span className="truncate">
+                    <span className="font-semibold">{m.reply_to_sender_name ?? '—'}: </span>
+                    {m.reply_to_kind === 'image' ? 'Photo' : m.reply_to_kind === 'voice' ? 'Voice message'
+                      : m.reply_to_kind === 'file' ? 'Document' : m.reply_to_kind === 'location' ? 'Location'
+                      : m.reply_to_body}
+                  </span>
                 </div>
               )}
 
@@ -1109,7 +1177,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                       <div className={`flex items-center gap-2 rounded-2xl font-sans px-4 py-3 shadow-sm ${mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'}`}>
                         {call.call_kind === 'video' ? <Video size={17} className={missed ? 'text-red-400' : ''} /> : <Phone size={17} className={missed ? 'text-red-400' : ''} />}
                         <div className="flex flex-col">
-                          <span className="text-[14px]">{call.call_kind === 'video' ? 'Video call' : 'Voice call'}</span>
+                          <span className="text-[15px] font-medium">{call.call_kind === 'video' ? 'Video call' : 'Voice call'}</span>
                           <span className={`text-[11.5px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{formatCallOutcome(call.outcome, call.duration_seconds)}</span>
                         </div>
                         <span className={`self-end text-[10px] select-none ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
@@ -1126,7 +1194,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                         className={`flex items-center gap-2 rounded-2xl font-sans px-4 py-3 shadow-sm ${mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'}`}
                       >
                         <MapPin size={17} />
-                        <span className="text-[14px]">Location</span>
+                        <span className="text-[15px] font-medium">Location</span>
                         <span className={`text-[10px] select-none ml-2 ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
                       </a>
                     )
@@ -1134,7 +1202,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                     <div className={
                       !m.is_deleted && m.kind === 'text' && isEmojiOnlyShort(m.body)
                         ? 'font-sans text-[42px] leading-tight whitespace-pre-wrap break-words'
-                        : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words shadow-sm ${m.kind === 'text' || m.kind === 'file' ? 'px-3.5 py-2.5' : 'p-1.5'} ${
+                        : `rounded-2xl font-sans text-[15.5px] font-medium whitespace-pre-wrap break-words shadow-sm ${m.kind === 'text' || m.kind === 'file' ? 'px-3.5 py-2.5' : 'p-1.5'} ${
                             m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2 shadow-none' : mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'
                           }`
                     }>
@@ -1167,24 +1235,23 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                       {r.emoji} {r.count}
                     </button>
                   ))}
-                  {canPost && !m.pending && (
-                    <div className="relative">
-                      <button onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-0.5"><SmilePlus size={14} /></button>
-                      {pickerFor === m.id && (
-                        <div className={`absolute z-10 top-6 ${mine ? 'right-0' : 'left-0'} bg-gs-surface border border-gs-border rounded-xl shadow-lg px-2 py-1.5 flex gap-1`}>
-                          {QUICK_EMOJIS.map((e) => (
-                            <button key={e} onClick={() => react(m.id, e)} className="text-[16px] hover:scale-125 transition-transform cursor-pointer">{e}</button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
                   {m.edited && <span className="text-[11px] font-sans italic text-gs-text-muted">edited</span>}
                   {mine && (
                     <span className="text-gs-text-muted ml-0.5" title={m.pending ? 'Sending…' : m.seen ? 'Seen' : 'Sent'}>
                       {m.pending ? <Clock size={12} /> : m.seen ? <CheckCheck size={13} className="text-sky-500" /> : <Check size={13} />}
                     </span>
                   )}
+                </div>
+              )}
+              {pickerFor === m.id && (
+                <div
+                  className={`absolute z-30 -top-11 ${mine ? 'right-4' : 'left-4'} bg-gs-surface border border-gs-border rounded-full shadow-lg px-2 py-1.5 flex gap-1.5`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClickCapture={(e) => e.stopPropagation()}
+                >
+                  {QUICK_EMOJIS.map((e) => (
+                    <button key={e} onClick={() => react(m.id, e)} className="text-[19px] leading-none hover:scale-125 transition-transform cursor-pointer">{e}</button>
+                  ))}
                 </div>
               )}
             </div>
@@ -1227,16 +1294,19 @@ const ChatThread = forwardRef<ChatThreadHandle, {
           )}
           {replyingTo && (
             <div className="flex items-center justify-between gap-2 bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2 mb-2">
-              <div className="min-w-0">
-                <p className="text-[11px] font-sans font-semibold text-gs-text-muted">Replying to {replyingTo.sender_name ?? '—'}</p>
-                <p className="text-[12.5px] font-sans text-gs-text truncate">
-                  {replyingTo.is_deleted ? '[message deleted]'
-                    : replyingTo.kind === 'image' ? 'Photo'
-                    : replyingTo.kind === 'voice' ? 'Voice message'
-                    : replyingTo.kind === 'file' ? (replyingTo.attachment_file_name ?? 'Document')
-                    : replyingTo.kind === 'location' ? 'Location'
-                    : replyingTo.body}
-                </p>
+              <div className="flex items-center gap-2 min-w-0">
+                {!replyingTo.is_deleted && replyingTo.kind === 'image' && replyingTo.attachment_path && <ReplyThumb path={replyingTo.attachment_path} />}
+                <div className="min-w-0">
+                  <p className="text-[11px] font-sans font-semibold text-gs-text-muted">Replying to {replyingTo.sender_name ?? '—'}</p>
+                  <p className="text-[12.5px] font-sans text-gs-text truncate">
+                    {replyingTo.is_deleted ? '[message deleted]'
+                      : replyingTo.kind === 'image' ? 'Photo'
+                      : replyingTo.kind === 'voice' ? 'Voice message'
+                      : replyingTo.kind === 'file' ? (replyingTo.attachment_file_name ?? 'Document')
+                      : replyingTo.kind === 'location' ? 'Location'
+                      : replyingTo.body}
+                  </p>
+                </div>
               </div>
               <button onClick={() => setReplyingTo(null)} className="shrink-0 text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={16} /></button>
             </div>
