@@ -58,7 +58,7 @@ function isEmojiOnlyShort(text: string) {
 }
 
 function timeLabel(iso: string) {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
 }
 function isMine(m: Message, myId: string) {
   return m.sender_portal_user_id === myId || m.sender_admin_user_id === myId
@@ -454,7 +454,7 @@ export default function ChatThread({
                     <div className="relative">
                       <button onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-0.5"><SmilePlus size={14} /></button>
                       {pickerFor === m.id && (
-                        <div className="absolute z-10 top-6 left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg px-2 py-1.5 flex gap-1">
+                        <div className={`absolute z-10 top-6 ${mine ? 'right-0' : 'left-0'} bg-gs-surface border border-gs-border rounded-xl shadow-lg px-2 py-1.5 flex gap-1`}>
                           {QUICK_EMOJIS.map((e) => (
                             <button key={e} onClick={() => react(m.id, e)} className="text-[16px] hover:scale-125 transition-transform cursor-pointer">{e}</button>
                           ))}
