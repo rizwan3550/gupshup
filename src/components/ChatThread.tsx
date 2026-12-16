@@ -45,6 +45,18 @@ function renderBody(body: string, mentions: MentionTag[] | null, mine: boolean) 
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '🙏', '👏']
 
+// WhatsApp renders a short emoji-only message much larger with no bubble
+// background. \p{Extended_Pictographic} covers emoji base characters;
+// ️ (variation selector) and ‍ (ZWJ, for sequences like
+// family/profession emoji) can follow each one.
+const EMOJI_ONLY_RE = /^(?:\p{Extended_Pictographic}[️‍]*)+$/u
+function isEmojiOnlyShort(text: string) {
+  const stripped = text.trim().replace(/\s+/g, '')
+  if (!stripped || !EMOJI_ONLY_RE.test(stripped)) return false
+  const count = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(stripped)].length
+  return count > 0 && count <= 6
+}
+
 function timeLabel(iso: string) {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
@@ -60,21 +72,55 @@ function extFor(file: File) {
 function AttachmentView({ path, kind, duration, onLoaded }: { path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void }) {
   const supabase = createClient()
   const [url, setUrl] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
   useEffect(() => {
     let cancelled = false
-    supabase.storage.from('chat_media').createSignedUrl(path, 3600).then(({ data }) => {
-      if (!cancelled && data?.signedUrl) setUrl(data.signedUrl)
+    setUrl(null)
+    setError(null)
+    supabase.storage.from('chat_media').createSignedUrl(path, 3600).then(({ data, error: err }) => {
+      if (cancelled) return
+      if (err || !data?.signedUrl) {
+        console.error('[AttachmentView] createSignedUrl failed', err)
+        setError(err?.message ?? 'Could not load this attachment')
+        return
+      }
+      setUrl(data.signedUrl)
     })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path])
+  }, [path, attempt])
+
+  if (error) {
+    return (
+      <div className="w-40 flex flex-col items-center gap-1.5 bg-gs-surface-2 rounded-lg p-3">
+        <p className="text-[11.5px] text-gs-text-muted font-sans text-center">Couldn&apos;t load</p>
+        <button onClick={() => setAttempt((a) => a + 1)} className="text-[11.5px] font-sans font-semibold text-gs-primary cursor-pointer">Retry</button>
+      </div>
+    )
+  }
   if (!url) return <div className="w-40 h-28 bg-gs-surface-2 rounded-lg animate-pulse" />
   if (kind === 'image') {
-    return <img src={url} alt="" onLoad={onLoaded} className="max-w-[240px] max-h-[320px] rounded-lg object-cover" />
+    return (
+      <img
+        src={url}
+        alt=""
+        onLoad={onLoaded}
+        onError={() => { console.error('[AttachmentView] image failed to load', url); setError('Could not load this image') }}
+        className="max-w-[240px] max-h-[320px] rounded-lg object-cover"
+      />
+    )
   }
   return (
     <div className="flex items-center gap-2">
-      <audio controls src={url} className="h-9" style={{ maxWidth: 220 }} />
+      <audio
+        controls
+        src={url}
+        className="h-9"
+        style={{ maxWidth: 220 }}
+        onError={() => { console.error('[AttachmentView] audio failed to load', url); setError('Could not load this voice message') }}
+      />
       {duration != null && <span className="text-[11px] text-gs-text-muted font-sans">{Math.round(duration)}s</span>}
     </div>
   )
@@ -104,6 +150,8 @@ export default function ChatThread({
   const [muted, setMuted] = useState<MutedMember[]>([])
   const [replyingTo, setReplyingTo] = useState<Message | null>(null)
   const [recording, setRecording] = useState(false)
+  const [recordSeconds, setRecordSeconds] = useState(0)
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionResults, setMentionResults] = useState<MemberOption[]>([])
   const [pendingMentions, setPendingMentions] = useState<(MemberOption)[]>([])
@@ -254,6 +302,8 @@ export default function ChatThread({
       recorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunksRef.current.push(e.data) }
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop())
+        if (recordTimerRef.current) { clearInterval(recordTimerRef.current); recordTimerRef.current = null }
+        setRecordSeconds(0)
         const durationSeconds = (Date.now() - recordStartRef.current) / 1000
         if (durationSeconds < 1) return
         const blob = new Blob(recordedChunksRef.current, { type: 'audio/webm' })
@@ -273,7 +323,10 @@ export default function ChatThread({
       recordStartRef.current = Date.now()
       recorder.start()
       setRecording(true)
-    } catch {
+      setRecordSeconds(0)
+      recordTimerRef.current = setInterval(() => setRecordSeconds((s) => s + 1), 1000)
+    } catch (e) {
+      console.error('[ChatThread] getUserMedia failed', e)
       toast.error('Microphone access denied or unavailable')
     }
   }
@@ -348,7 +401,7 @@ export default function ChatThread({
             <div key={m.id} className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
               <div className={`flex items-center gap-1.5 mb-0.5 ${mine ? 'flex-row-reverse' : 'flex-row'}`}>
                 <Avatar url={m.sender_avatar_url} name={m.sender_name} size={18} />
-                <span className="text-[11.5px] text-gs-text-muted font-sans">{m.sender_name ?? '—'} · {timeLabel(m.created_at)}</span>
+                <span dir="ltr" className="text-[11.5px] text-gs-text-muted font-sans">{m.sender_name ?? '—'} · {timeLabel(m.created_at)}</span>
               </div>
 
               {m.reply_to_message_id && !m.is_deleted && (
@@ -359,14 +412,18 @@ export default function ChatThread({
 
               <div className="flex items-center gap-1.5 max-w-[85%]">
                 {mine && canPost && !m.is_deleted && (
-                  <button onClick={() => setReplyingTo(m)} title="Reply" className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-gs-text transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
+                  <button onClick={() => setReplyingTo(m)} title="Reply" className="text-gs-text-muted hover:text-gs-text transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
                 )}
                 {mine && canDeleteThis && (
-                  <button onClick={() => remove(m.id)} className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
+                  <button onClick={() => remove(m.id)} className="text-gs-text-muted hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
                 )}
-                <div className={`rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words ${m.kind === 'text' ? 'px-3.5 py-2' : 'p-1.5'} ${
-                  m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2' : mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'
-                }`}>
+                <div className={
+                  !m.is_deleted && m.kind === 'text' && isEmojiOnlyShort(m.body)
+                    ? 'font-sans text-[42px] leading-tight whitespace-pre-wrap break-words'
+                    : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words ${m.kind === 'text' ? 'px-3.5 py-2' : 'p-1.5'} ${
+                        m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2' : mine ? 'bg-gs-bubble-sent text-white' : 'bg-gs-surface-2 text-gs-text'
+                      }`
+                }>
                   {m.is_deleted ? m.body : m.kind === 'text' ? renderBody(m.body, m.mentions, mine) : (
                     <div className="flex flex-col gap-1">
                       <AttachmentView path={m.attachment_path!} kind={m.kind} duration={m.attachment_duration_seconds} />
@@ -375,13 +432,13 @@ export default function ChatThread({
                   )}
                 </div>
                 {!mine && canPost && !m.is_deleted && (
-                  <button onClick={() => setReplyingTo(m)} title="Reply" className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-gs-text transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
+                  <button onClick={() => setReplyingTo(m)} title="Reply" className="text-gs-text-muted hover:text-gs-text transition-opacity cursor-pointer shrink-0"><CornerUpLeft size={13} /></button>
                 )}
                 {!mine && canDeleteThis && (
-                  <button onClick={() => remove(m.id)} title="Delete (moderation)" className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
+                  <button onClick={() => remove(m.id)} title="Delete (moderation)" className="text-gs-text-muted hover:text-red-500 transition-opacity cursor-pointer shrink-0"><Trash2 size={13} /></button>
                 )}
                 {!mine && canModerate && !m.is_deleted && (
-                  <button onClick={() => muteSender(m)} title="Mute this person" className="opacity-0 group-hover:opacity-100 text-gs-text-muted hover:text-amber-600 transition-opacity cursor-pointer shrink-0"><ShieldOff size={13} /></button>
+                  <button onClick={() => muteSender(m)} title="Mute this person" className="text-gs-text-muted hover:text-amber-600 transition-opacity cursor-pointer shrink-0"><ShieldOff size={13} /></button>
                 )}
               </div>
 
@@ -445,24 +502,34 @@ export default function ChatThread({
               </div>
             )}
             <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={onImageChosen} />
-            <button onClick={pickImage} disabled={sending || recording} className="text-gs-text-muted hover:text-gs-text p-2 cursor-pointer disabled:opacity-40" title="Send a photo"><ImageIcon size={18} /></button>
-            {recording ? (
-              <button onClick={stopRecording} className="text-red-600 p-2 cursor-pointer animate-pulse" title="Stop recording"><Square size={18} /></button>
-            ) : (
-              <button onClick={startRecording} disabled={sending} className="text-gs-text-muted hover:text-gs-text p-2 cursor-pointer disabled:opacity-40" title="Record a voice message"><Mic size={18} /></button>
+            {!recording && (
+              <button onClick={pickImage} disabled={sending} className="text-gs-text-muted hover:text-gs-text p-2 cursor-pointer disabled:opacity-40" title="Send a photo"><ImageIcon size={18} /></button>
             )}
-            <input
-              value={body}
-              onChange={(e) => onBodyChange(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
-              placeholder={placeholder}
-              maxLength={2000}
-              disabled={recording}
-              className="flex-1 bg-gs-surface-2 text-gs-text placeholder:text-gs-text-muted rounded-full px-4 py-2.5 text-[15px] outline-none border-2 border-transparent focus:border-gs-primary"
-            />
-            <button onClick={() => send()} disabled={sending || recording || !body.trim()} className={`${accentBg} text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center disabled:opacity-50 cursor-pointer`}>
-              <Send size={16} />
-            </button>
+            {recording ? (
+              <div className="flex-1 flex items-center gap-2 bg-gs-surface-2 rounded-full px-4 py-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
+                <span className="text-[14px] font-sans text-gs-text tabular-nums">{String(Math.floor(recordSeconds / 60)).padStart(2, '0')}:{String(recordSeconds % 60).padStart(2, '0')}</span>
+                <span className="text-[13px] font-sans text-gs-text-muted">Recording…</span>
+              </div>
+            ) : (
+              <input
+                value={body}
+                onChange={(e) => onBodyChange(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
+                placeholder={placeholder}
+                maxLength={2000}
+                className="flex-1 bg-gs-surface-2 text-gs-text placeholder:text-gs-text-muted rounded-full px-4 py-2.5 text-[15px] outline-none border-2 border-transparent focus:border-gs-primary"
+              />
+            )}
+            {recording ? (
+              <button onClick={stopRecording} className="bg-red-600 text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center cursor-pointer" title="Stop recording"><Square size={16} /></button>
+            ) : body.trim() ? (
+              <button onClick={() => send()} disabled={sending} className={`${accentBg} text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center disabled:opacity-50 cursor-pointer`}>
+                <Send size={16} />
+              </button>
+            ) : (
+              <button onClick={startRecording} disabled={sending} className={`${accentBg} text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center disabled:opacity-40 cursor-pointer`} title="Record a voice message"><Mic size={18} /></button>
+            )}
           </div>
         </>
       )}

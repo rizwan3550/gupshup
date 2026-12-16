@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- supportsRtl=false is deliberate: GupShup's UI isn't designed to
+         mirror. With it true, a phone whose SYSTEM language is set to an
+         RTL language (e.g. Urdu) makes Android mirror the WHOLE native
+         view hierarchy hosting the WebView, independent of the page's own
+         HTML dir. That flips fixed-positioned elements (the emoji-
+         reaction picker) to the opposite physical side, sometimes
+         off-screen, and visually reorders "Name · time" text runs. Urdu
+         text itself still renders correctly (right-to-left glyph shaping
+         is a text-rendering concern, not a layout-mirroring one); this
+         only stops the screen-level mirroring. -->
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:supportsRtl="true"
+        android:supportsRtl="false"
         android:theme="@style/AppTheme">
 
         <activity
@@ -46,6 +56,18 @@
          permission exists. dhab-pari's own manifest doesn't need either of
          these since it has no in-app recording/capture. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Capacitor's BridgeWebChromeClient.onPermissionRequest() requests
+         BOTH RECORD_AUDIO and MODIFY_AUDIO_SETTINGS together for a
+         getUserMedia(audio) request (see node_modules/@capacitor/android's
+         own source) and only grants mic access if EVERY requested
+         permission comes back granted. MODIFY_AUDIO_SETTINGS is a normal
+         (non-dangerous) permission, so Android can only grant it if it's
+         actually declared here; without this line, the runtime
+         permission dialog still shows and the user can tap Allow, but
+         Android reports the undeclared permission as not granted, so the
+         overall request is silently denied and getUserMedia always fails.
+         Confirmed via a real-device test, not a guess. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Contact discovery (@capacitor-community/contacts). Code here only
          ever calls the read methods, but the plugin bundles both
