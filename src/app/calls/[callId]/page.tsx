@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Mic, MicOff, Video, VideoOff, PhoneOff } from 'lucide-react'
+import { Mic, MicOff, Video, VideoOff, PhoneOff, SwitchCamera } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { usePeerCall } from '@/lib/webrtc'
@@ -224,6 +224,15 @@ export default function CallPage() {
             aria-label={peer.cameraOff ? 'Turn camera on' : 'Turn camera off'}
           >
             {peer.cameraOff ? <VideoOff size={24} /> : <Video size={24} />}
+          </button>
+        )}
+        {isVideoCall && peer.canSwitchCamera && !peer.cameraOff && (
+          <button
+            onClick={(e) => { e.stopPropagation(); peer.switchCamera() }}
+            className="w-14 h-14 rounded-full flex items-center justify-center text-white bg-gs-surface-2/60"
+            aria-label="Switch camera"
+          >
+            <SwitchCamera size={24} />
           </button>
         )}
         <button onClick={handleEndCall} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label="End call">

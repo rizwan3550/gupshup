@@ -29,8 +29,11 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
   const [connectionState, setConnectionState] = useState<CallConnectionState>('connecting')
   const [micMuted, setMicMuted] = useState(false)
   const [cameraOff, setCameraOff] = useState(false)
+  const [canSwitchCamera, setCanSwitchCamera] = useState(false)
   const localStreamRef = useRef<MediaStream | null>(null)
   const channelRef = useRef<RealtimeChannel | null>(null)
+  const pcRef = useRef<RTCPeerConnection | null>(null)
+  const facingModeRef = useRef<'user' | 'environment'>('user')
 
   useEffect(() => {
     if (!callId || !myId) return
@@ -59,7 +62,7 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
       if (session?.access_token) supabase.realtime.setAuth(session.access_token)
 
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: kind === 'video' })
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: kind === 'video' ? { facingMode: 'user' } : false })
       } catch {
         if (!cancelled) setConnectionState('failed')
         return
@@ -68,7 +71,17 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
       localStreamRef.current = stream
       setLocalStream(stream)
 
+      if (kind === 'video') {
+        // Only offer the switch button when there's actually more than one
+        // camera to switch to -- a laptop with a single front camera (no
+        // "environment"/back camera) never shows it.
+        navigator.mediaDevices.enumerateDevices().then((devices) => {
+          if (!cancelled && devices.filter((d) => d.kind === 'videoinput').length > 1) setCanSwitchCamera(true)
+        }).catch(() => {})
+      }
+
       pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
+      pcRef.current = pc
       stream.getTracks().forEach((t) => pc!.addTrack(t, stream!))
 
       pc.ontrack = (e) => setRemoteStream(e.streams[0])
@@ -128,6 +141,7 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
       stream?.getTracks().forEach((t) => t.stop())
       localStreamRef.current = null
       pc?.close()
+      pcRef.current = null
       if (channel) supabase.removeChannel(channel)
       channelRef.current = null
     }
@@ -154,5 +168,30 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
     channelRef.current?.send({ type: 'broadcast', event: 'hangup', payload: { id: myId } satisfies JoinPayload })
   }, [myId])
 
-  return { localStream, remoteStream, connectionState, micMuted, cameraOff, toggleMic, toggleCamera, hangup }
+  // Swaps the outgoing video track in place via replaceTrack() -- same
+  // kind of track, so no SDP renegotiation needed, the other side just
+  // starts receiving frames from the other camera. The local <video>
+  // preview updates on its own too: it's bound to this same MediaStream
+  // object, and a stream reflects added/removed tracks live.
+  const switchCamera = useCallback(async () => {
+    const pc = pcRef.current
+    const current = localStreamRef.current
+    if (!pc || !current) return
+    const nextFacing = facingModeRef.current === 'user' ? 'environment' : 'user'
+    try {
+      const newStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: nextFacing }, audio: false })
+      const newTrack = newStream.getVideoTracks()[0]
+      if (!newTrack) return
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
+      await sender?.replaceTrack(newTrack)
+      const oldTrack = current.getVideoTracks()[0]
+      if (oldTrack) { current.removeTrack(oldTrack); oldTrack.stop() }
+      current.addTrack(newTrack)
+      facingModeRef.current = nextFacing
+    } catch (e) {
+      console.error('[usePeerCall] switchCamera failed', e)
+    }
+  }, [])
+
+  return { localStream, remoteStream, connectionState, micMuted, cameraOff, canSwitchCamera, toggleMic, toggleCamera, switchCamera, hangup }
 }

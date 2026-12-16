@@ -109,9 +109,25 @@ async function compressImage(file: File): Promise<{ blob: Blob; ext: string }> {
   }
 }
 
+// Keyed by storage path, not by the signed URL itself -- every remount
+// (e.g. navigating back into this thread) used to call createSignedUrl()
+// fresh and get a brand-new token in the query string every time. Same
+// bytes, but a browser treats a different URL as a different resource, so
+// every image/voice note visibly reloaded over the network on every visit
+// instead of coming from cache. Reusing the same URL string for the same
+// path for as long as its token is still valid lets the browser's own HTTP
+// cache serve it instantly. This is a caching bug, not a "webpage vs
+// native app" limitation -- a native build with this same logic would
+// have the identical problem.
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>()
+const SIGNED_URL_TTL_SECONDS = 3600
+
 function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void; localPreviewUrl?: string }) {
   const supabase = createClient()
-  const [url, setUrl] = useState<string | null>(null)
+  const [url, setUrl] = useState<string | null>(() => {
+    const cached = signedUrlCache.get(path)
+    return cached && cached.expiresAt > Date.now() ? cached.url : null
+  })
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [fullscreen, setFullscreen] = useState(false)
@@ -120,16 +136,19 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { p
     // No real storage path yet -- still uploading, the local blob preview
     // below is doing the showing. Nothing to fetch until the path exists.
     if (!path) return
+    const cached = signedUrlCache.get(path)
+    if (attempt === 0 && cached && cached.expiresAt > Date.now()) { setUrl(cached.url); return }
     let cancelled = false
     setUrl(null)
     setError(null)
-    supabase.storage.from('chat_media').createSignedUrl(path, 3600).then(({ data, error: err }) => {
+    supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS).then(({ data, error: err }) => {
       if (cancelled) return
       if (err || !data?.signedUrl) {
         console.error('[AttachmentView] createSignedUrl failed', err)
         setError(err?.message ?? 'Could not load this attachment')
         return
       }
+      signedUrlCache.set(path, { url: data.signedUrl, expiresAt: Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000 })
       setUrl(data.signedUrl)
     })
     return () => { cancelled = true }
