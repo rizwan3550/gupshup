@@ -1,16 +1,19 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft } from 'lucide-react'
+import { toast } from 'sonner'
+import { ArrowLeft, Phone, Video } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { Avatar } from '@/components/Avatar'
+import { friendlyError } from '@/lib/errors'
 import ChatThread from '@/components/ChatThread'
 
 export default function DmThreadPage() {
   const supabase = createClient()
+  const router = useRouter()
   const { groupId } = useParams<{ groupId: string }>()
   const { loading: userLoading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
   const [otherName, setOtherName] = useState<string | null>(null)
@@ -48,12 +51,20 @@ export default function DmThreadPage() {
   if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to send messages.</div>
   if (denied) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">This conversation isn't available.</div>
 
+  const startCall = async (kind: 'voice' | 'video') => {
+    const { data, error } = await supabase.rpc('start_call', { p_group_id: groupId, p_kind: kind })
+    if (error) { toast.error(friendlyError(error)); return }
+    router.push(`/calls/${data as string}`)
+  }
+
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
       <div className="flex items-center gap-3 mb-4">
         <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
         <Avatar url={otherAvatarUrl} name={otherName} size={34} />
-        <h1 className="font-bold text-gs-text">{otherName}</h1>
+        <h1 className="font-bold text-gs-text flex-1">{otherName}</h1>
+        <button onClick={() => startCall('voice')} className="text-gs-text-muted hover:text-gs-text" aria-label="Voice call"><Phone size={20} /></button>
+        <button onClick={() => startCall('video')} className="text-gs-text-muted hover:text-gs-text" aria-label="Video call"><Video size={20} /></button>
       </div>
       <ChatThread
         groupId={groupId}

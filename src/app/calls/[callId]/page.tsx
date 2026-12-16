@@ -1,0 +1,192 @@
+'use client'
+import { useEffect, useRef, useState } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import { toast } from 'sonner'
+import { Mic, MicOff, Video, VideoOff, PhoneOff } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { useMyIdentity } from '@/hooks/useMyIdentity'
+import { usePeerCall } from '@/lib/webrtc'
+import { Avatar } from '@/components/Avatar'
+import { LoadingDots } from '@/components/LoadingDots'
+import { friendlyError } from '@/lib/errors'
+
+interface CallRow {
+  id: string
+  group_id: string
+  kind: 'voice' | 'video'
+  status: string
+  caller_portal_user_id: string | null
+  caller_admin_user_id: string | null
+  callee_portal_user_id: string | null
+  callee_admin_user_id: string | null
+}
+
+const ENDED_STATUSES = new Set(['declined', 'ended', 'missed', 'failed'])
+
+function formatDuration(totalSeconds: number) {
+  const m = Math.floor(totalSeconds / 60)
+  const s = totalSeconds % 60
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+function statusLabel(call: CallRow | null, isCaller: boolean, connectionState: string) {
+  if (!call) return ''
+  if (call.status === 'ringing') return isCaller ? 'Calling…' : 'Ringing…'
+  if (call.status === 'declined') return 'Call declined'
+  if (call.status === 'missed') return 'Not answered'
+  if (call.status === 'ended') return 'Call ended'
+  if (call.status === 'failed') return 'Call failed'
+  if (call.status === 'accepted') {
+    if (connectionState === 'failed') return 'Connection failed'
+    if (connectionState === 'connected') return null
+    return 'Connecting…'
+  }
+  return null
+}
+
+export default function CallPage() {
+  const supabase = createClient()
+  const router = useRouter()
+  const { callId } = useParams<{ callId: string }>()
+  const { loading: userLoading, portalUserId, committeeAdminId } = useMyIdentity()
+  const myId = portalUserId ?? committeeAdminId
+
+  const [call, setCall] = useState<CallRow | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [otherName, setOtherName] = useState<string | null>(null)
+  const [otherAvatarUrl, setOtherAvatarUrl] = useState<string | null>(null)
+  const [duration, setDuration] = useState(0)
+  const localVideoRef = useRef<HTMLVideoElement | null>(null)
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null)
+  const acceptedAtRef = useRef<number | null>(null)
+  const endedRef = useRef(false)
+
+  const isCaller = !!call && ((!!call.caller_portal_user_id && call.caller_portal_user_id === portalUserId) || (!!call.caller_admin_user_id && call.caller_admin_user_id === committeeAdminId))
+  const peer = usePeerCall(call ? callId : '', myId ?? '', isCaller, call?.kind ?? 'voice')
+
+  useEffect(() => {
+    if (userLoading || !myId) return
+    (async () => {
+      const { data } = await supabase.from('calls').select('*').eq('id', callId).maybeSingle()
+      if (!data) { toast.error("This call can't be found."); router.replace('/'); return }
+      const row = data as CallRow
+      setCall(row)
+      const callerIsMe = (!!row.caller_portal_user_id && row.caller_portal_user_id === portalUserId) || (!!row.caller_admin_user_id && row.caller_admin_user_id === committeeAdminId)
+      const otherPortal = callerIsMe ? row.callee_portal_user_id : row.caller_portal_user_id
+      const otherAdmin = callerIsMe ? row.callee_admin_user_id : row.caller_admin_user_id
+      const [{ data: name }, { data: avatar }] = await Promise.all([
+        supabase.rpc('resolve_chat_sender_name', { p_sender_portal_user_id: otherPortal, p_sender_admin_user_id: otherAdmin }),
+        supabase.rpc('resolve_chat_sender_avatar', { p_portal_user_id: otherPortal, p_admin_user_id: otherAdmin }),
+      ])
+      setOtherName((name as string | null) ?? 'Unknown')
+      setOtherAvatarUrl((avatar as string | null) ?? null)
+      setLoading(false)
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userLoading, myId, callId])
+
+  useEffect(() => {
+    if (!callId) return
+    const channel = supabase
+      .channel(`call-status:${callId}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'calls', filter: `id=eq.${callId}` },
+        (payload) => { setCall((cur) => cur ? { ...cur, ...(payload.new as Partial<CallRow>) } : cur) })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callId])
+
+  useEffect(() => {
+    if (localVideoRef.current) localVideoRef.current.srcObject = peer.localStream
+  }, [peer.localStream])
+  useEffect(() => {
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = peer.remoteStream
+  }, [peer.remoteStream])
+
+  useEffect(() => {
+    if (call?.status === 'accepted' && !acceptedAtRef.current) acceptedAtRef.current = Date.now()
+  }, [call?.status])
+
+  useEffect(() => {
+    if (call?.status !== 'accepted') return
+    const iv = setInterval(() => {
+      if (acceptedAtRef.current) setDuration(Math.floor((Date.now() - acceptedAtRef.current) / 1000))
+    }, 1000)
+    return () => clearInterval(iv)
+  }, [call?.status])
+
+  useEffect(() => {
+    if (!call || endedRef.current) return
+    if (ENDED_STATUSES.has(call.status) || peer.connectionState === 'ended') {
+      endedRef.current = true
+      const t = setTimeout(() => router.replace(`/chats/dm/${call.group_id}`), 1200)
+      return () => clearTimeout(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call?.status, peer.connectionState])
+
+  const handleEndCall = async () => {
+    peer.hangup()
+    if (call) await supabase.rpc('end_call', { p_call_id: call.id })
+  }
+
+  if (loading || userLoading || !call) {
+    return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
+  }
+
+  const label = statusLabel(call, isCaller, peer.connectionState)
+  const isVideoCall = call.kind === 'video'
+
+  return (
+    <div className="min-h-screen bg-gs-bg flex flex-col">
+      <div className="flex-1 relative flex flex-col items-center justify-center gap-4 px-6">
+        {isVideoCall && peer.remoteStream ? (
+          // eslint-disable-next-line jsx-a11y/media-has-caption
+          <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover bg-black" />
+        ) : (
+          <>
+            <Avatar url={otherAvatarUrl} name={otherName} size={120} />
+            <h2 className="text-2xl font-bold text-gs-text">{otherName}</h2>
+          </>
+        )}
+        {label && (
+          <p className={`text-gs-text-muted ${isVideoCall && peer.remoteStream ? 'absolute top-6 left-1/2 -translate-x-1/2 bg-black/50 px-3 py-1 rounded-full text-white' : ''}`}>
+            {label}
+          </p>
+        )}
+        {call.status === 'accepted' && peer.connectionState === 'connected' && !label && (
+          <p className={`font-sans text-sm ${isVideoCall && peer.remoteStream ? 'absolute top-6 left-1/2 -translate-x-1/2 bg-black/50 px-3 py-1 rounded-full text-white' : 'text-gs-text-muted'}`}>
+            {formatDuration(duration)}
+          </p>
+        )}
+
+        {isVideoCall && peer.localStream && !peer.cameraOff && (
+          // eslint-disable-next-line jsx-a11y/media-has-caption
+          <video ref={localVideoRef} autoPlay playsInline muted className="absolute bottom-24 right-4 w-28 h-40 object-cover rounded-xl border border-gs-border bg-black" />
+        )}
+      </div>
+
+      <div className="flex items-center justify-center gap-6 pb-12 pt-4">
+        <button
+          onClick={peer.toggleMic}
+          className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.micMuted ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
+          aria-label={peer.micMuted ? 'Unmute' : 'Mute'}
+        >
+          {peer.micMuted ? <MicOff size={24} /> : <Mic size={24} />}
+        </button>
+        {isVideoCall && (
+          <button
+            onClick={peer.toggleCamera}
+            className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.cameraOff ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
+            aria-label={peer.cameraOff ? 'Turn camera on' : 'Turn camera off'}
+          >
+            {peer.cameraOff ? <VideoOff size={24} /> : <Video size={24} />}
+          </button>
+        )}
+        <button onClick={handleEndCall} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label="End call">
+          <PhoneOff size={28} />
+        </button>
+      </div>
+    </div>
+  )
+}

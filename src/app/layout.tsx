@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
 import { PushSetup } from "@/components/PushSetup";
 import { StatusBarSetup } from "@/components/StatusBarSetup";
+import { IncomingCallListener } from "@/components/IncomingCallListener";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -27,6 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <PushSetup />
         <StatusBarSetup />
+        <IncomingCallListener />
         <Toaster position="top-center" richColors theme="dark" />
       </body>
     </html>
