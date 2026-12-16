@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown } from 'lucide-react'
+import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -119,15 +119,43 @@ async function compressImage(file: File): Promise<{ blob: Blob; ext: string }> {
 // cache serve it instantly. This is a caching bug, not a "webpage vs
 // native app" limitation -- a native build with this same logic would
 // have the identical problem.
-const signedUrlCache = new Map<string, { url: string; expiresAt: number }>()
+//
+// A plain in-memory Map wasn't enough on its own: Android routinely kills
+// a backgrounded WebView's whole process under memory pressure, which
+// wipes every JS variable -- so revisiting a chat after the app was
+// merely backgrounded (not force-closed) looked identical to a first
+// visit again. localStorage survives that because it's written to disk,
+// not just held in process memory; the in-memory Map on top of it is
+// just a fast path within the same still-alive session.
+const signedUrlMemCache = new Map<string, { url: string; expiresAt: number }>()
 const SIGNED_URL_TTL_SECONDS = 3600
+const SIGNED_URL_STORAGE_PREFIX = 'gs_media_url:'
+
+function readSignedUrlCache(path: string): { url: string; expiresAt: number } | null {
+  const mem = signedUrlMemCache.get(path)
+  if (mem && mem.expiresAt > Date.now()) return mem
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(SIGNED_URL_STORAGE_PREFIX + path)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { url: string; expiresAt: number }
+    if (parsed.expiresAt > Date.now()) { signedUrlMemCache.set(path, parsed); return parsed }
+  } catch {
+    // localStorage unavailable (private mode) or a corrupt entry -- fall through to a fresh fetch
+  }
+  return null
+}
+
+function writeSignedUrlCache(path: string, url: string, expiresAt: number) {
+  const entry = { url, expiresAt }
+  signedUrlMemCache.set(path, entry)
+  if (typeof window === 'undefined') return
+  try { window.localStorage.setItem(SIGNED_URL_STORAGE_PREFIX + path, JSON.stringify(entry)) } catch { /* ignore */ }
+}
 
 function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void; localPreviewUrl?: string }) {
   const supabase = createClient()
-  const [url, setUrl] = useState<string | null>(() => {
-    const cached = signedUrlCache.get(path)
-    return cached && cached.expiresAt > Date.now() ? cached.url : null
-  })
+  const [url, setUrl] = useState<string | null>(() => readSignedUrlCache(path)?.url ?? null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [fullscreen, setFullscreen] = useState(false)
@@ -136,8 +164,8 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { p
     // No real storage path yet -- still uploading, the local blob preview
     // below is doing the showing. Nothing to fetch until the path exists.
     if (!path) return
-    const cached = signedUrlCache.get(path)
-    if (attempt === 0 && cached && cached.expiresAt > Date.now()) { setUrl(cached.url); return }
+    const cached = attempt === 0 ? readSignedUrlCache(path) : null
+    if (cached) { setUrl(cached.url); return }
     let cancelled = false
     setUrl(null)
     setError(null)
@@ -148,7 +176,7 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { p
         setError(err?.message ?? 'Could not load this attachment')
         return
       }
-      signedUrlCache.set(path, { url: data.signedUrl, expiresAt: Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000 })
+      writeSignedUrlCache(path, data.signedUrl, Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000)
       setUrl(data.signedUrl)
     })
     return () => { cancelled = true }
@@ -219,14 +247,12 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { p
 }
 
 // A compact tile/row for the "Media, links and docs" gallery -- reuses
-// the same signedUrlCache AttachmentView writes to, so an image already
-// visible in the thread opens here instantly instead of re-fetching.
+// the same localStorage-backed cache AttachmentView writes to, so an
+// image already visible in the thread opens here instantly instead of
+// re-fetching.
 function MediaThumb({ path, kind, duration }: { path: string; kind: 'image' | 'voice'; duration: number | null }) {
   const supabase = createClient()
-  const [url, setUrl] = useState<string | null>(() => {
-    const cached = signedUrlCache.get(path)
-    return cached && cached.expiresAt > Date.now() ? cached.url : null
-  })
+  const [url, setUrl] = useState<string | null>(() => readSignedUrlCache(path)?.url ?? null)
   const [fullscreen, setFullscreen] = useState(false)
 
   useEffect(() => {
@@ -234,7 +260,7 @@ function MediaThumb({ path, kind, duration }: { path: string; kind: 'image' | 'v
     let cancelled = false
     supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS).then(({ data }) => {
       if (cancelled || !data?.signedUrl) return
-      signedUrlCache.set(path, { url: data.signedUrl, expiresAt: Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000 })
+      writeSignedUrlCache(path, data.signedUrl, Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000)
       setUrl(data.signedUrl)
     })
     return () => { cancelled = true }
@@ -306,7 +332,7 @@ export default function ChatThread({
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressFiredRef = useRef(false)
   const [threadMuted, setThreadMuted] = useState(false)
-  const [muteMenuOpen, setMuteMenuOpen] = useState(false)
+  const [overflowOpen, setOverflowOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchMatchIndex, setSearchMatchIndex] = useState(0)
@@ -795,38 +821,39 @@ export default function ChatThread({
           <button onClick={closeSearch} className="shrink-0 text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={18} /></button>
         </div>
       ) : (
-        <div className="flex justify-between items-center mb-2">
-          <div className="relative">
-            <button onClick={() => setMuteMenuOpen((o) => !o)} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
-              {threadMuted ? <BellOff size={13} /> : <Bell size={13} />} {threadMuted ? 'Muted' : 'Mute notifications'}
-            </button>
-            {muteMenuOpen && (
-              <div className="absolute z-20 top-6 left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-40">
-                {threadMuted ? (
-                  <button onClick={() => { unmuteThread(); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Unmute</button>
-                ) : (
-                  <>
-                    <button onClick={() => { muteThread('8h'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">8 hours</button>
-                    <button onClick={() => { muteThread('1week'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">1 week</button>
-                    <button onClick={() => { muteThread('always'); setMuteMenuOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Always</button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="flex items-center gap-3">
-            <button onClick={() => setSearchOpen(true)} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
-              <SearchIcon size={13} /> Search
-            </button>
-            <button onClick={openMedia} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
-              <Images size={13} /> Media
-            </button>
-            {canModerate && (
-              <button onClick={openMuted} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
-                <Users size={13} /> Muted members
+        <div className="flex justify-end items-center gap-2 mb-2 relative">
+          {threadMuted && <BellOff size={14} className="text-gs-text-muted" />}
+          <button onClick={() => setOverflowOpen((o) => !o)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-1 -m-1" aria-label="More options">
+            <MoreVertical size={18} />
+          </button>
+          {overflowOpen && (
+            <div className="absolute z-20 top-7 right-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-52">
+              <button onClick={() => { setSearchOpen(true); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                <SearchIcon size={15} className="text-gs-text-muted" /> Search
               </button>
-            )}
-          </div>
+              <button onClick={() => { openMedia(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                <Images size={15} className="text-gs-text-muted" /> Media, links and docs
+              </button>
+              {canModerate && (
+                <button onClick={() => { openMuted(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                  <Users size={15} className="text-gs-text-muted" /> Muted members
+                </button>
+              )}
+              <div className="h-px bg-gs-border my-1" />
+              {threadMuted ? (
+                <button onClick={() => { unmuteThread(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                  <Bell size={15} className="text-gs-text-muted" /> Unmute notifications
+                </button>
+              ) : (
+                <>
+                  <p className="px-3 pt-1.5 pb-0.5 text-[11px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">Mute notifications</p>
+                  <button onClick={() => { muteThread('8h'); setOverflowOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">8 hours</button>
+                  <button onClick={() => { muteThread('1week'); setOverflowOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">1 week</button>
+                  <button onClick={() => { muteThread('always'); setOverflowOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Always</button>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
 
