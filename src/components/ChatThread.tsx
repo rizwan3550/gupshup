@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown } from 'lucide-react'
+import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -218,6 +218,55 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { p
   )
 }
 
+// A compact tile/row for the "Media, links and docs" gallery -- reuses
+// the same signedUrlCache AttachmentView writes to, so an image already
+// visible in the thread opens here instantly instead of re-fetching.
+function MediaThumb({ path, kind, duration }: { path: string; kind: 'image' | 'voice'; duration: number | null }) {
+  const supabase = createClient()
+  const [url, setUrl] = useState<string | null>(() => {
+    const cached = signedUrlCache.get(path)
+    return cached && cached.expiresAt > Date.now() ? cached.url : null
+  })
+  const [fullscreen, setFullscreen] = useState(false)
+
+  useEffect(() => {
+    if (url) return
+    let cancelled = false
+    supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS).then(({ data }) => {
+      if (cancelled || !data?.signedUrl) return
+      signedUrlCache.set(path, { url: data.signedUrl, expiresAt: Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000 })
+      setUrl(data.signedUrl)
+    })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path])
+
+  if (!url) return <div className={kind === 'image' ? 'w-full aspect-square bg-gs-surface-2 rounded-lg animate-pulse' : 'w-full h-12 bg-gs-surface-2 rounded-lg animate-pulse'} />
+
+  if (kind === 'voice') {
+    return (
+      <div className="flex items-center gap-2 bg-gs-surface-2 rounded-lg px-3 py-2">
+        <audio controls src={url} className="h-9 flex-1" style={{ minWidth: 0 }} />
+        {duration != null && <span className="text-[11px] text-gs-text-muted font-sans shrink-0">{Math.round(duration)}s</span>}
+      </div>
+    )
+  }
+
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt="" onClick={() => setFullscreen(true)} className="w-full aspect-square object-cover rounded-lg cursor-pointer" />
+      {fullscreen && (
+        <div className="fixed inset-0 bg-black/90 z-[210] flex items-center justify-center" onClick={() => setFullscreen(false)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={url} alt="" className="max-w-full max-h-full object-contain" />
+          <button onClick={() => setFullscreen(false)} className="absolute top-4 right-4 text-white/90 hover:text-white cursor-pointer z-10" title="Close"><X size={28} /></button>
+        </div>
+      )}
+    </>
+  )
+}
+
 // Ported from dhab-pari's src/components/chat/ChatThread.tsx — same
 // backend (chat_groups/chat_messages/RPCs), same component, now rendered
 // from GupShup's own UI shell instead of the portal/admin dashboards.
@@ -240,6 +289,9 @@ export default function ChatThread({
   const [pickerFor, setPickerFor] = useState<string | null>(null)
   const [showMuted, setShowMuted] = useState(false)
   const [muted, setMuted] = useState<MutedMember[]>([])
+  const [mediaOpen, setMediaOpen] = useState(false)
+  const [mediaLoading, setMediaLoading] = useState(false)
+  const [mediaItems, setMediaItems] = useState<{ id: string; kind: 'image' | 'voice'; attachment_path: string; attachment_duration_seconds: number | null }[]>([])
   const [replyingTo, setReplyingTo] = useState<Message | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
@@ -651,6 +703,20 @@ export default function ChatThread({
     setMuted(rows)
   }
   const openMuted = () => { setShowMuted(true); loadMuted() }
+
+  const openMedia = async () => {
+    setMediaOpen(true)
+    setMediaLoading(true)
+    const { data } = await supabase
+      .from('chat_messages')
+      .select('id, kind, attachment_path, attachment_duration_seconds')
+      .eq('group_id', groupId)
+      .in('kind', ['image', 'voice'])
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+    setMediaItems((data ?? []) as { id: string; kind: 'image' | 'voice'; attachment_path: string; attachment_duration_seconds: number | null }[])
+    setMediaLoading(false)
+  }
   const unmute = async (m: MutedMember) => {
     const { error } = await supabase.rpc('unmute_chat_member', { p_group_id: groupId, p_portal_user_id: m.portal_user_id, p_admin_user_id: m.admin_user_id })
     if (error) { toast.error(friendlyError(error)); return }
@@ -751,6 +817,9 @@ export default function ChatThread({
           <div className="flex items-center gap-3">
             <button onClick={() => setSearchOpen(true)} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
               <SearchIcon size={13} /> Search
+            </button>
+            <button onClick={openMedia} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
+              <Images size={13} /> Media
             </button>
             {canModerate && (
               <button onClick={openMuted} className="flex items-center gap-1.5 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer">
@@ -968,6 +1037,41 @@ export default function ChatThread({
                     <button onClick={() => unmute(m)} className="text-[12px] font-sans font-semibold text-gs-primary hover:underline cursor-pointer">Unmute</button>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {mediaOpen && (
+        <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4" onClick={() => setMediaOpen(false)}>
+          <div className="bg-gs-surface rounded-lg p-5 w-full max-w-md max-h-[80vh] overflow-y-auto shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-sans text-[14px] font-bold text-gs-text">Media, links and docs</h3>
+              <button onClick={() => setMediaOpen(false)} className="cursor-pointer text-gs-text-muted hover:text-gs-text"><X size={18} /></button>
+            </div>
+            {mediaLoading ? (
+              <div className="grid grid-cols-3 gap-2">
+                {Array.from({ length: 6 }).map((_, i) => <div key={i} className="w-full aspect-square bg-gs-surface-2 rounded-lg animate-pulse" />)}
+              </div>
+            ) : mediaItems.length === 0 ? (
+              <p className="font-sans text-[13px] text-gs-text-muted">Nothing shared in this chat yet.</p>
+            ) : (
+              <div className="flex flex-col gap-4">
+                {mediaItems.some((m) => m.kind === 'image') && (
+                  <div className="grid grid-cols-3 gap-2">
+                    {mediaItems.filter((m) => m.kind === 'image').map((m) => (
+                      <MediaThumb key={m.id} path={m.attachment_path} kind="image" duration={null} />
+                    ))}
+                  </div>
+                )}
+                {mediaItems.some((m) => m.kind === 'voice') && (
+                  <div className="flex flex-col gap-2">
+                    {mediaItems.filter((m) => m.kind === 'voice').map((m) => (
+                      <MediaThumb key={m.id} path={m.attachment_path} kind="voice" duration={m.attachment_duration_seconds} />
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

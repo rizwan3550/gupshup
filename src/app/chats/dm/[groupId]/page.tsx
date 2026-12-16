@@ -61,8 +61,10 @@ export default function DmThreadPage() {
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
       <div className="flex items-center gap-3 mb-4">
         <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
-        <Avatar url={otherAvatarUrl} name={otherName} size={34} />
-        <h1 className="font-bold text-gs-text flex-1">{otherName}</h1>
+        <Link href={`/chats/dm/${groupId}/contact`} className="flex items-center gap-3 flex-1 min-w-0">
+          <Avatar url={otherAvatarUrl} name={otherName} size={34} />
+          <h1 className="font-bold text-gs-text truncate">{otherName}</h1>
+        </Link>
         <button onClick={() => startCall('voice')} className="text-gs-text-muted hover:text-gs-text" aria-label="Voice call"><Phone size={20} /></button>
         <button onClick={() => startCall('video')} className="text-gs-text-muted hover:text-gs-text" aria-label="Video call"><Video size={20} /></button>
       </div>
