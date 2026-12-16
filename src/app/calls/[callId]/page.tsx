@@ -77,6 +77,7 @@ export default function CallPage() {
   const [duration, setDuration] = useState(0)
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null)
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
   const acceptedAtRef = useRef<number | null>(null)
   const endedRef = useRef(false)
 
@@ -119,8 +120,21 @@ export default function CallPage() {
     if (localVideoRef.current) localVideoRef.current.srcObject = peer.localStream
   }, [peer.localStream])
   useEffect(() => {
+    // The remote audio track is always played through the dedicated
+    // <audio> element below (retried on tap if autoplay is blocked), never
+    // through the <video> element (which stays muted) -- otherwise a video
+    // call would double up the audio, one playing and one silently blocked.
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = peer.remoteStream
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = peer.remoteStream
+      if (peer.remoteStream) remoteAudioRef.current.play().catch(() => {})
+    }
   }, [peer.remoteStream])
+
+  // Autoplay with sound can be blocked in some WebView contexts even after
+  // a user gesture a few async hops earlier (accept -> navigate -> peer
+  // connect). Any tap anywhere on the call screen retries it for free.
+  const retryRemoteAudio = () => { remoteAudioRef.current?.play().catch(() => {}) }
 
   useEffect(() => {
     if (call?.status === 'accepted' && !acceptedAtRef.current) acceptedAtRef.current = Date.now()
@@ -165,11 +179,13 @@ export default function CallPage() {
   const isVideoCall = call.kind === 'video'
 
   return (
-    <div className="min-h-screen bg-gs-bg flex flex-col">
+    <div className="min-h-screen bg-gs-bg flex flex-col" onClick={retryRemoteAudio}>
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+      <audio ref={remoteAudioRef} autoPlay />
       <div className="flex-1 relative flex flex-col items-center justify-center gap-4 px-6">
         {isVideoCall && peer.remoteStream ? (
           // eslint-disable-next-line jsx-a11y/media-has-caption
-          <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover bg-black" />
+          <video ref={remoteVideoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover bg-black" />
         ) : (
           <>
             <Avatar url={otherAvatarUrl} name={otherName} size={120} />
