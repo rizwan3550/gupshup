@@ -9,6 +9,7 @@ import { usePeerCall } from '@/lib/webrtc'
 import { Avatar } from '@/components/Avatar'
 import { LoadingDots } from '@/components/LoadingDots'
 import { friendlyError } from '@/lib/errors'
+import { setNativeSpeakerphone, resetNativeAudioRoute } from '@/lib/speakerPhone'
 
 interface CallRow {
   id: string
@@ -150,6 +151,17 @@ export default function CallPage() {
       } catch { /* unsupported here -- leave the platform default output alone */ }
     })()
   }, [peer.speakerOn, peer.remoteStream])
+
+  // The real fix on Android: setSinkId() above only works on devices that
+  // happen to expose distinctly labeled "Speaker"/"Earpiece" outputs, which
+  // most real phones don't -- this native call is what actually flips
+  // AudioManager's speakerphone state, independent of that. Reset back to
+  // normal audio mode when leaving the call screen so it doesn't leak into
+  // whatever the user does next (music, other calls, etc).
+  useEffect(() => {
+    setNativeSpeakerphone(peer.speakerOn)
+  }, [peer.speakerOn])
+  useEffect(() => () => resetNativeAudioRoute(), [])
 
   // Autoplay with sound can be blocked in some WebView contexts even after
   // a user gesture a few async hops earlier (accept -> navigate -> peer
