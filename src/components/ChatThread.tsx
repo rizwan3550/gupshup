@@ -2,7 +2,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download } from 'lucide-react'
+import { Send, Trash2, SmilePlus, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -21,9 +21,11 @@ interface Message {
   sender_avatar_url: string | null
   is_deleted: boolean
   reactions: Reaction[] | null
-  kind: 'text' | 'image' | 'voice' | 'call'
+  kind: 'text' | 'image' | 'voice' | 'call' | 'file' | 'location'
   attachment_path: string | null
   attachment_duration_seconds: number | null
+  attachment_file_name: string | null
+  attachment_file_size_bytes: number | null
   reply_to_message_id: string | null
   reply_to_body: string | null
   reply_to_sender_name: string | null
@@ -90,12 +92,31 @@ function parseCallLog(body: string): { call_kind: 'voice' | 'video'; outcome: st
   } catch { /* not a call-log body */ }
   return null
 }
+function parseLocation(body: string): { lat: number; lng: number } | null {
+  try {
+    const parsed = JSON.parse(body)
+    if (parsed && typeof parsed.lat === 'number' && typeof parsed.lng === 'number') return parsed
+  } catch { /* not a location body */ }
+  return null
+}
 function formatCallOutcome(outcome: string, durationSeconds: number) {
   if (outcome === 'declined') return 'Declined'
   if (outcome === 'missed') return 'No answer'
   const mins = Math.floor(durationSeconds / 60)
   const secs = durationSeconds % 60
   return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`
+}
+function formatFileSize(bytes: number | null) {
+  if (bytes == null) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+// No Google Maps API key configured -- this plain search-URL form works
+// without one and is the same trick already used for the public-site
+// vehicle map links.
+function mapsSearchUrl(lat: number, lng: number) {
+  return `https://www.google.com/maps?q=${lat},${lng}`
 }
 function timeLabel(iso: string) {
   return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
@@ -320,6 +341,40 @@ function MediaThumb({ path, kind, duration }: { path: string; kind: 'image' | 'v
   )
 }
 
+function FileBubble({ path, fileName, fileSizeBytes, mine, time }: { path: string; fileName: string | null; fileSizeBytes: number | null; mine: boolean; time: string }) {
+  const supabase = createClient()
+  const [url, setUrl] = useState<string | null>(() => readSignedUrlCache(path)?.url ?? null)
+
+  useEffect(() => {
+    if (url) return
+    let cancelled = false
+    supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS).then(({ data }) => {
+      if (cancelled || !data?.signedUrl) return
+      writeSignedUrlCache(path, data.signedUrl, Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000)
+      setUrl(data.signedUrl)
+    })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path])
+
+  return (
+    <a
+      href={url ?? undefined}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => { e.stopPropagation(); if (!url) e.preventDefault() }}
+      className="flex items-center gap-2.5 min-w-[180px] cursor-pointer"
+    >
+      <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${mine ? 'bg-white/15' : 'bg-gs-bg'}`}><FileText size={20} /></span>
+      <span className="flex-1 min-w-0">
+        <span className="block truncate text-[13.5px]">{fileName ?? 'Document'}</span>
+        <span className={`block text-[11px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{formatFileSize(fileSizeBytes)}</span>
+      </span>
+      {time && <span className={`shrink-0 text-[10px] select-none self-end ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{time}</span>}
+    </a>
+  )
+}
+
 // Ported from dhab-pari's src/components/chat/ChatThread.tsx — same
 // backend (chat_groups/chat_messages/RPCs), same component, now rendered
 // from GupShup's own UI shell instead of the portal/admin dashboards.
@@ -348,7 +403,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   const [muted, setMuted] = useState<MutedMember[]>([])
   const [mediaOpen, setMediaOpen] = useState(false)
   const [mediaLoading, setMediaLoading] = useState(false)
-  const [mediaItems, setMediaItems] = useState<{ id: string; kind: 'image' | 'voice'; attachment_path: string; attachment_duration_seconds: number | null }[]>([])
+  const [mediaItems, setMediaItems] = useState<{ id: string; kind: 'image' | 'voice' | 'file'; attachment_path: string; attachment_duration_seconds: number | null; attachment_file_name: string | null; attachment_file_size_bytes: number | null }[]>([])
   const [replyingTo, setReplyingTo] = useState<Message | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
@@ -374,6 +429,8 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   const lastTypingSentRef = useRef(0)
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const documentInputRef = useRef<HTMLInputElement>(null)
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const recordedChunksRef = useRef<Blob[]>([])
   const recordStartRef = useRef<number>(0)
@@ -422,6 +479,11 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       }
       if (m.kind === 'image') return `[${when}] ${who}: [photo]${m.body ? ' ' + m.body : ''}`
       if (m.kind === 'voice') return `[${when}] ${who}: [voice message]`
+      if (m.kind === 'file') return `[${when}] ${who}: [document: ${m.attachment_file_name ?? 'file'}]`
+      if (m.kind === 'location') {
+        const loc = parseLocation(m.body)
+        return `[${when}] ${who}: [location]${loc ? ' ' + mapsSearchUrl(loc.lat, loc.lng) : ''}`
+      }
       return `[${when}] ${who}: ${m.body}`
     })
     const text = lines.join('\n')
@@ -526,7 +588,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   // comes back (that gap is what read as "WhatsApp is instant, ours isn't").
   const buildOptimisticMessage = (
     tempId: string, kind: Message['kind'], body: string, attachmentPath: string | null, durationSeconds: number | null,
-    replyMsg: Message | null, localPreviewUrl?: string,
+    replyMsg: Message | null, localPreviewUrl?: string, fileName?: string | null, fileSizeBytes?: number | null,
   ): Message => {
     const priorMine = [...messages].reverse().find((mm) => myId != null && isMine(mm, myId))
     return {
@@ -535,6 +597,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       sender_admin_user_id: priorMine?.sender_admin_user_id ?? null,
       sender_name: priorMine?.sender_name ?? null, sender_avatar_url: priorMine?.sender_avatar_url ?? null,
       is_deleted: false, reactions: [], kind, attachment_path: attachmentPath, attachment_duration_seconds: durationSeconds,
+      attachment_file_name: fileName ?? null, attachment_file_size_bytes: fileSizeBytes ?? null,
       reply_to_message_id: replyMsg?.id ?? null, reply_to_body: replyMsg?.body ?? null,
       reply_to_sender_name: replyMsg?.sender_name ?? null, reply_to_sender_avatar_url: replyMsg?.sender_avatar_url ?? null,
       seen: false, mentions: null, forwarded: false, edited: false, pending: true, localPreviewUrl,
@@ -545,14 +608,16 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   // echo its own optimistic bubble -- with a local blob preview -- the
   // moment the file is ready, well before the upload finishes, instead of
   // waiting for send() to create one only after attachmentPath exists.
+  // `bodyOverride` lets a caller supply the message body directly (e.g.
+  // shareLocation's lat/lng JSON) instead of whatever's in the composer.
   const send = async (
-    kind: 'text' | 'image' | 'voice' = 'text', attachmentPath: string | null = null, durationSeconds: number | null = null,
-    existingTempId?: string,
+    kind: 'text' | 'image' | 'voice' | 'file' | 'location' = 'text', attachmentPath: string | null = null, durationSeconds: number | null = null,
+    existingTempId?: string, fileName?: string | null, fileSizeBytes?: number | null, bodyOverride?: string,
   ) => {
     if (kind === 'text' && !body.trim()) return
     if (sending) return
     setSending(true)
-    const text = body.trim()
+    const text = bodyOverride ?? body.trim()
     const replyMsg = replyingTo
     const mentionedPortalIds = pendingMentions.filter((m) => m.is_portal).map((m) => m.id)
     const mentionedAdminIds = pendingMentions.filter((m) => !m.is_portal).map((m) => m.id)
@@ -563,7 +628,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
 
     const tempId = existingTempId ?? `pending-${crypto.randomUUID()}`
     if (!existingTempId) {
-      setMessages((cur) => [...cur, buildOptimisticMessage(tempId, kind, text, attachmentPath, durationSeconds, replyMsg)])
+      setMessages((cur) => [...cur, buildOptimisticMessage(tempId, kind, text, attachmentPath, durationSeconds, replyMsg, undefined, fileName, fileSizeBytes)])
     }
 
     try {
@@ -572,6 +637,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
         p_kind: kind, p_attachment_path: attachmentPath, p_attachment_duration_seconds: durationSeconds,
         p_mentioned_portal_ids: mentionedPortalIds.length ? mentionedPortalIds : null,
         p_mentioned_admin_ids: mentionedAdminIds.length ? mentionedAdminIds : null,
+        p_attachment_file_name: fileName ?? null, p_attachment_file_size_bytes: fileSizeBytes ?? null,
       })
       if (error) throw error
       loadMessages()
@@ -656,6 +722,42 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     } finally {
       setSending(false)
     }
+  }
+
+  const pickDocument = () => documentInputRef.current?.click()
+  const onDocumentChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > 25 * 1024 * 1024) { toast.error('File must be under 25MB'); return }
+    setSending(true)
+    const tempId = `pending-${crypto.randomUUID()}`
+    const ext = extFor(file)
+    setMessages((cur) => [...cur, buildOptimisticMessage(tempId, 'file', '', null, null, replyingTo, undefined, file.name, file.size)])
+    try {
+      const path = `${groupId}/${crypto.randomUUID()}.${ext}`
+      const { error: upErr } = await supabase.storage.from('chat_media').upload(path, file, { contentType: file.type || 'application/octet-stream' })
+      if (upErr) throw upErr
+      await send('file', path, null, tempId, file.name, file.size)
+    } catch (e) {
+      toast.error(friendlyError(e))
+      setMessages((cur) => cur.filter((m) => m.id !== tempId))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const shareLocation = () => {
+    if (!navigator.geolocation) { toast.error("This device can't share its location"); return }
+    setSending(true)
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const payload = JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude })
+        await send('location', null, null, undefined, null, null, payload)
+      },
+      () => { toast.error('Could not get your location'); setSending(false) },
+      { enableHighAccuracy: true, timeout: 10000 },
+    )
   }
 
   const startRecording = async () => {
@@ -805,12 +907,12 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     setMediaLoading(true)
     const { data } = await supabase
       .from('chat_messages')
-      .select('id, kind, attachment_path, attachment_duration_seconds')
+      .select('id, kind, attachment_path, attachment_duration_seconds, attachment_file_name, attachment_file_size_bytes')
       .eq('group_id', groupId)
-      .in('kind', ['image', 'voice'])
+      .in('kind', ['image', 'voice', 'file'])
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
-    setMediaItems((data ?? []) as { id: string; kind: 'image' | 'voice'; attachment_path: string; attachment_duration_seconds: number | null }[])
+    setMediaItems((data ?? []) as { id: string; kind: 'image' | 'voice' | 'file'; attachment_path: string; attachment_duration_seconds: number | null; attachment_file_name: string | null; attachment_file_size_bytes: number | null }[])
     setMediaLoading(false)
   }
 
@@ -876,7 +978,11 @@ const ChatThread = forwardRef<ChatThreadHandle, {
 
       {showForwardModal && (
         <ForwardModal
-          messages={selectedMessages.map((m): ForwardableMessage => ({ id: m.id, body: m.body, kind: m.kind as 'text' | 'image' | 'voice', attachment_path: m.attachment_path, attachment_duration_seconds: m.attachment_duration_seconds }))}
+          messages={selectedMessages.map((m): ForwardableMessage => ({
+            id: m.id, body: m.body, kind: m.kind as 'text' | 'image' | 'voice' | 'file' | 'location',
+            attachment_path: m.attachment_path, attachment_duration_seconds: m.attachment_duration_seconds,
+            attachment_file_name: m.attachment_file_name, attachment_file_size_bytes: m.attachment_file_size_bytes,
+          }))}
           onClose={() => setShowForwardModal(false)}
           onDone={() => { setShowForwardModal(false); exitSelecting() }}
         />
@@ -1009,11 +1115,26 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                         <span className={`self-end text-[10px] select-none ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
                       </div>
                     )
+                  })() : m.kind === 'location' && !m.is_deleted && parseLocation(m.body) ? (() => {
+                    const loc = parseLocation(m.body)!
+                    return (
+                      <a
+                        href={mapsSearchUrl(loc.lat, loc.lng)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className={`flex items-center gap-2 rounded-2xl font-sans px-4 py-3 shadow-sm ${mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'}`}
+                      >
+                        <MapPin size={17} />
+                        <span className="text-[14px]">Location</span>
+                        <span className={`text-[10px] select-none ml-2 ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
+                      </a>
+                    )
                   })() : (
                     <div className={
                       !m.is_deleted && m.kind === 'text' && isEmojiOnlyShort(m.body)
                         ? 'font-sans text-[42px] leading-tight whitespace-pre-wrap break-words'
-                        : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words shadow-sm ${m.kind === 'text' ? 'px-3.5 py-2.5' : 'p-1.5'} ${
+                        : `rounded-2xl font-sans text-[14px] whitespace-pre-wrap break-words shadow-sm ${m.kind === 'text' || m.kind === 'file' ? 'px-3.5 py-2.5' : 'p-1.5'} ${
                             m.is_deleted ? 'bg-transparent border border-dashed border-gs-border text-gs-text-muted italic px-3.5 py-2 shadow-none' : mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'
                           }`
                     }>
@@ -1022,6 +1143,8 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                           {renderBody(m.body, m.mentions, mine, searchQuery)}
                           <span className={`float-right ml-2 mt-1 text-[10px] select-none ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
                         </>
+                      ) : m.kind === 'file' ? (
+                        <FileBubble path={m.attachment_path ?? ''} fileName={m.attachment_file_name} fileSizeBytes={m.attachment_file_size_bytes} mine={mine} time={timeLabel(m.created_at)} />
                       ) : (
                         <div className="flex flex-col gap-1">
                           <AttachmentView path={m.attachment_path ?? ''} kind={m.kind as 'image' | 'voice'} duration={m.attachment_duration_seconds} localPreviewUrl={m.localPreviewUrl} />
@@ -1069,8 +1192,13 @@ const ChatThread = forwardRef<ChatThreadHandle, {
         })}
         {typingIds.size > 0 && (
           <div className="flex items-center gap-1.5 bg-gs-surface-2 rounded-2xl px-3.5 py-2.5 w-fit">
-            <span className="text-[12.5px] font-sans text-gs-text-muted">
-              {typingNames.length > 0 ? `${typingNames.slice(0, 2).join(', ')} typing` : 'typing'}
+            {/* Name and "typing" are separate flex children, each its own
+                bidi run, instead of one string mixing an Urdu name (RTL)
+                with the English word (LTR) -- same reordering bug already
+                fixed for the sender name/time line above. */}
+            <span className="flex items-center gap-1 text-[12.5px] font-sans text-gs-text-muted">
+              {typingNames.length > 0 && <span>{typingNames.slice(0, 2).join(', ')}</span>}
+              <span>typing</span>
             </span>
             <span className="flex gap-0.5">
               {[0, 1, 2].map((i) => (
@@ -1101,7 +1229,14 @@ const ChatThread = forwardRef<ChatThreadHandle, {
             <div className="flex items-center justify-between gap-2 bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2 mb-2">
               <div className="min-w-0">
                 <p className="text-[11px] font-sans font-semibold text-gs-text-muted">Replying to {replyingTo.sender_name ?? '—'}</p>
-                <p className="text-[12.5px] font-sans text-gs-text truncate">{replyingTo.is_deleted ? '[message deleted]' : replyingTo.body || (replyingTo.kind === 'image' ? 'Photo' : 'Voice message')}</p>
+                <p className="text-[12.5px] font-sans text-gs-text truncate">
+                  {replyingTo.is_deleted ? '[message deleted]'
+                    : replyingTo.kind === 'image' ? 'Photo'
+                    : replyingTo.kind === 'voice' ? 'Voice message'
+                    : replyingTo.kind === 'file' ? (replyingTo.attachment_file_name ?? 'Document')
+                    : replyingTo.kind === 'location' ? 'Location'
+                    : replyingTo.body}
+                </p>
               </div>
               <button onClick={() => setReplyingTo(null)} className="shrink-0 text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={16} /></button>
             </div>
@@ -1118,8 +1253,24 @@ const ChatThread = forwardRef<ChatThreadHandle, {
               </div>
             )}
             <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={onImageChosen} />
+            <input ref={documentInputRef} type="file" className="hidden" onChange={onDocumentChosen} />
             {!recording && (
-              <button onClick={pickImage} disabled={sending} className="text-gs-text-muted hover:text-gs-text p-2 cursor-pointer disabled:opacity-40" title="Send a photo"><ImageIcon size={18} /></button>
+              <div className="relative">
+                <button onClick={() => setAttachMenuOpen((o) => !o)} disabled={sending} className="text-gs-text-muted hover:text-gs-text p-2 cursor-pointer disabled:opacity-40" title="Attach"><Paperclip size={18} /></button>
+                {attachMenuOpen && (
+                  <div className="absolute z-20 bottom-11 left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-48 select-none">
+                    <button onClick={() => { setAttachMenuOpen(false); pickImage() }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                      <ImageIcon size={15} className="text-gs-text-muted" /> Photo
+                    </button>
+                    <button onClick={() => { setAttachMenuOpen(false); pickDocument() }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                      <FileText size={15} className="text-gs-text-muted" /> Document
+                    </button>
+                    <button onClick={() => { setAttachMenuOpen(false); shareLocation() }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                      <MapPin size={15} className="text-gs-text-muted" /> Location
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
             {recording ? (
               <div className="flex-1 flex items-center gap-2 bg-gs-surface-2 rounded-full px-4 py-2.5">
@@ -1199,6 +1350,16 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                   <div className="flex flex-col gap-2">
                     {mediaItems.filter((m) => m.kind === 'voice').map((m) => (
                       <MediaThumb key={m.id} path={m.attachment_path} kind="voice" duration={m.attachment_duration_seconds} />
+                    ))}
+                  </div>
+                )}
+                {mediaItems.some((m) => m.kind === 'file') && (
+                  <div className="flex flex-col gap-1">
+                    <p className="text-[11px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">Docs</p>
+                    {mediaItems.filter((m) => m.kind === 'file').map((m) => (
+                      <div key={m.id} className="bg-gs-surface-2 rounded-lg px-3 py-2">
+                        <FileBubble path={m.attachment_path} fileName={m.attachment_file_name} fileSizeBytes={m.attachment_file_size_bytes} mine={false} time="" />
+                      </div>
                     ))}
                   </div>
                 )}

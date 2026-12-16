@@ -10,9 +10,11 @@ import { ChatRowData } from '@/components/ChatRow'
 export interface ForwardableMessage {
   id: string
   body: string
-  kind: 'text' | 'image' | 'voice'
+  kind: 'text' | 'image' | 'voice' | 'file' | 'location'
   attachment_path: string | null
   attachment_duration_seconds: number | null
+  attachment_file_name: string | null
+  attachment_file_size_bytes: number | null
 }
 
 function extFor(path: string) {
@@ -48,9 +50,9 @@ export function ForwardModal({ messages, onClose, onDone }: { messages: Forwarda
     try {
       for (const destId of picked) {
         for (const m of messages) {
-          if (m.kind === 'text') {
+          if (m.kind === 'text' || m.kind === 'location') {
             const { error } = await supabase.rpc('post_community_chat_message', {
-              p_group_id: destId, p_body: m.body, p_kind: 'text', p_forwarded: true,
+              p_group_id: destId, p_body: m.body, p_kind: m.kind, p_forwarded: true,
             })
             if (error) throw error
           } else {
@@ -60,6 +62,7 @@ export function ForwardModal({ messages, onClose, onDone }: { messages: Forwarda
             const { error } = await supabase.rpc('post_community_chat_message', {
               p_group_id: destId, p_body: m.body || '', p_kind: m.kind, p_attachment_path: newPath,
               p_attachment_duration_seconds: m.attachment_duration_seconds, p_forwarded: true,
+              p_attachment_file_name: m.attachment_file_name, p_attachment_file_size_bytes: m.attachment_file_size_bytes,
             })
             if (error) throw error
           }
