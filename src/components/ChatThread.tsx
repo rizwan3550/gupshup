@@ -9,7 +9,7 @@ import { friendlyError } from '@/lib/errors'
 import { Avatar } from '@/components/Avatar'
 import { ForwardModal, ForwardableMessage } from '@/components/ForwardModal'
 import {
-  getIdentityKeyPair, getPublicKeyJwkFor, prepareEncryptedSend, decryptMessageBody, decryptAttachmentBlob,
+  getIdentityKeyPair, prepareEncryptedSend, decryptMessageBody, decryptAttachmentBlob,
   reencryptBodyWithExistingKey, UNDECRYPTABLE_PLACEHOLDER,
 } from '@/lib/e2ee'
 
