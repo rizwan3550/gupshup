@@ -799,9 +799,21 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     const ext = extFor(file)
     setMessages((cur) => [...cur, buildOptimisticMessage(tempId, 'file', '', null, null, replyingTo, undefined, file.name, file.size)])
     try {
+      // Read the picked document fully into memory before uploading.
+      // Photos already go through a canvas re-encode (compressImage),
+      // which forces their bytes to materialize up front; voice messages
+      // are in-memory MediaRecorder blobs. Documents were handed to the
+      // upload as the raw picked File, which on Android can still be
+      // backed by a content:// stream (picked from Drive, a file manager,
+      // etc.) that isn't fully resident yet -- letting the upload request
+      // read it lazily is what surfaced as a generic "failed to fetch"
+      // with no real network problem. Reading it explicitly here forces
+      // the read to happen up front and fail with a clear reason if the
+      // document genuinely can't be read.
+      const buffer = await file.arrayBuffer()
       const path = `${groupId}/${crypto.randomUUID()}.${ext}`
       await withUploadRetry(async () => {
-        const { error: upErr } = await supabase.storage.from('chat_media').upload(path, file, { contentType: file.type || 'application/octet-stream' })
+        const { error: upErr } = await supabase.storage.from('chat_media').upload(path, new Blob([buffer], { type: file.type || 'application/octet-stream' }), { contentType: file.type || 'application/octet-stream' })
         if (upErr) throw upErr
       })
       await send('file', path, null, tempId, file.name, file.size)

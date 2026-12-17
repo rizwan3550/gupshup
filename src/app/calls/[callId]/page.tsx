@@ -158,9 +158,16 @@ export default function CallPage() {
   // AudioManager's speakerphone state, independent of that. Reset back to
   // normal audio mode when leaving the call screen so it doesn't leak into
   // whatever the user does next (music, other calls, etc).
+  // Re-applied on every connectionState change too, not just when the
+  // user taps the button: Chromium's own AudioManagerAndroid switches the
+  // audio route (earpiece vs speaker) to whatever IT thinks is right the
+  // moment the actual WebRTC audio session comes up, which happens AFTER
+  // this effect's first mount-time call -- so that first call was getting
+  // silently overwritten moments later. Re-asserting it once the call is
+  // actually connected wins the race.
   useEffect(() => {
     setNativeSpeakerphone(peer.speakerOn)
-  }, [peer.speakerOn])
+  }, [peer.speakerOn, peer.connectionState])
   useEffect(() => () => resetNativeAudioRoute(), [])
 
   // Autoplay with sound can be blocked in some WebView contexts even after
@@ -241,9 +248,16 @@ export default function CallPage() {
           </p>
         )}
 
-        {isVideoCall && peer.localStream && !peer.cameraOff && (
+        {isVideoCall && peer.localStream && (
+          // Stays mounted even when the camera is toggled off -- it used to
+          // be removed from the DOM entirely, which detached it from
+          // peer.localStream; toggling back on remounted a brand new <video>
+          // element whose srcObject was never re-assigned (the effect above
+          // only re-runs when the *stream object* changes, not on remount),
+          // so the preview came back as an empty paused player with the
+          // browser's own play-button overlay instead of the live feed.
           // eslint-disable-next-line jsx-a11y/media-has-caption
-          <video ref={localVideoRef} autoPlay playsInline muted className="absolute bottom-24 right-4 w-28 h-40 object-cover rounded-xl border border-gs-border bg-black" />
+          <video ref={localVideoRef} autoPlay playsInline muted className={`absolute bottom-24 right-4 w-28 h-40 object-cover rounded-xl border border-gs-border bg-black ${peer.cameraOff ? 'hidden' : ''}`} />
         )}
       </div>
 

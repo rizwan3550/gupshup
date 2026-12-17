@@ -201,7 +201,17 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
     const pc = pcRef.current
     const current = localStreamRef.current
     if (!pc || !current) return
-    const nextFacing = facingModeRef.current === 'user' ? 'environment' : 'user'
+    const prevFacing = facingModeRef.current
+    const nextFacing = prevFacing === 'user' ? 'environment' : 'user'
+    const oldTrack = current.getVideoTracks()[0]
+    // Stop (and detach) the old camera BEFORE requesting the new one.
+    // Most real Android devices only allow one open camera capture
+    // session at a time -- asking for the back camera while the front
+    // one is still live throws NotReadableError on real hardware even
+    // though it works fine on desktop/emulators, which is why this kept
+    // silently staying on the front camera no matter what facingMode or
+    // deviceId fallback was tried.
+    if (oldTrack) { current.removeTrack(oldTrack); oldTrack.stop() }
     try {
       let newStream: MediaStream
       try {
@@ -217,23 +227,33 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
         // permission has already been granted once this session.
         const devices = await navigator.mediaDevices.enumerateDevices()
         const videoInputs = devices.filter((d) => d.kind === 'videoinput')
-        const currentDeviceId = current.getVideoTracks()[0]?.getSettings().deviceId
         const wantBack = nextFacing === 'environment'
-        const candidate = videoInputs.find((d) => d.deviceId !== currentDeviceId && (wantBack ? /back|rear|environment/i.test(d.label) : /front|user|face/i.test(d.label)))
-          ?? videoInputs.find((d) => d.deviceId !== currentDeviceId)
+        const candidate = videoInputs.find((d) => wantBack ? /back|rear|environment/i.test(d.label) : /front|user|face/i.test(d.label)) ?? videoInputs[0]
         if (!candidate) throw new Error('no other camera found')
         newStream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: candidate.deviceId } }, audio: false })
       }
       const newTrack = newStream.getVideoTracks()[0]
-      if (!newTrack) return
-      const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
+      if (!newTrack) throw new Error('no video track from new camera')
+      const sender = pc.getSenders().find((s) => s.track === null || s.track?.kind === 'video')
       await sender?.replaceTrack(newTrack)
-      const oldTrack = current.getVideoTracks()[0]
-      if (oldTrack) { current.removeTrack(oldTrack); oldTrack.stop() }
       current.addTrack(newTrack)
       facingModeRef.current = nextFacing
     } catch (e) {
       console.error('[usePeerCall] switchCamera failed', e)
+      // We already stopped the old camera above -- without this, a failed
+      // switch would leave the call with no outgoing video at all instead
+      // of just not switching.
+      try {
+        const restored = await navigator.mediaDevices.getUserMedia({ video: { facingMode: prevFacing }, audio: false })
+        const restoredTrack = restored.getVideoTracks()[0]
+        if (restoredTrack) {
+          const sender = pc.getSenders().find((s) => s.track === null || s.track?.kind === 'video')
+          await sender?.replaceTrack(restoredTrack)
+          current.addTrack(restoredTrack)
+        }
+      } catch (e2) {
+        console.error('[usePeerCall] switchCamera restore failed', e2)
+      }
     }
   }, [])
 
