@@ -12,6 +12,7 @@ import { friendlyError } from '@/lib/errors'
 import { setNativeSpeakerphone, resetNativeAudioRoute } from '@/lib/speakerPhone'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import type { TranslationKey } from '@/lib/i18n/translations'
+import { callDebugLog } from '@/lib/callDebugLog'
 
 interface CallRow {
   id: string
@@ -93,9 +94,9 @@ export default function CallPage() {
   useEffect(() => {
     if (userLoading || !myId) return
     (async () => {
-      console.log('[callDebug] call page mounted, fetching callId:', callId) // TEMP diagnostic
+      callDebugLog('call page mounted, fetching', { callId, myId, userLoading })
       const { data } = await supabase.from('calls').select('*').eq('id', callId).maybeSingle()
-      console.log('[callDebug] call row fetched:', data) // TEMP diagnostic
+      callDebugLog('call row fetched', data)
       if (!data) { toast.error(t('call.notFound')); router.replace('/'); return }
       const row = data as CallRow
       setCall(row)
@@ -229,15 +230,15 @@ export default function CallPage() {
   // overlay in play when the app cold-boots from a killed state, so this
   // page has to be able to resolve the call by itself.
   useEffect(() => {
-    console.log('[callDebug] autoaccept effect check:', { hasCall: !!call, isCaller, status: call?.status, autoActed: autoActedRef.current, autoaccept: searchParams.get('autoaccept'), autodecline: searchParams.get('autodecline') }) // TEMP diagnostic
+    callDebugLog('autoaccept effect check', { hasCall: !!call, isCaller, status: call?.status, autoActed: autoActedRef.current, autoaccept: searchParams.get('autoaccept'), autodecline: searchParams.get('autodecline') })
     if (!call || isCaller || call.status !== 'ringing' || autoActedRef.current) return
     const autoAccept = searchParams.get('autoaccept') === '1'
     const autoDecline = searchParams.get('autodecline') === '1'
     if (!autoAccept && !autoDecline) return
     autoActedRef.current = true
-    console.log('[callDebug] calling RPC:', autoAccept ? 'accept_call' : 'decline_call') // TEMP diagnostic
+    callDebugLog('calling RPC', { rpc: autoAccept ? 'accept_call' : 'decline_call' })
     supabase.rpc(autoAccept ? 'accept_call' : 'decline_call', { p_call_id: call.id }).then(({ error }) => {
-      console.log('[callDebug] RPC result, error:', error) // TEMP diagnostic
+      callDebugLog('RPC result', { error })
       if (error) toast.error(friendlyError(error))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps

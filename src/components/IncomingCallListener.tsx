@@ -10,6 +10,7 @@ import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { Avatar } from '@/components/Avatar'
 import { friendlyError } from '@/lib/errors'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { callDebugLog } from '@/lib/callDebugLog'
 
 interface IncomingCall {
   id: string
@@ -52,23 +53,24 @@ export function IncomingCallListener() {
   const myId = portalUserId ?? committeeAdminId
 
   useEffect(() => {
+    callDebugLog('IncomingCallListener mounted', { isNative: Capacitor.isNativePlatform() })
     if (!Capacitor.isNativePlatform()) return
     const sub = App.addListener('appUrlOpen', ({ url }) => {
-      console.log('[callDebug] appUrlOpen received:', url) // TEMP diagnostic
+      callDebugLog('appUrlOpen received', { url })
       let parsed: URL
       try {
         parsed = new URL(url)
       } catch {
-        console.log('[callDebug] appUrlOpen: URL parse failed') // TEMP diagnostic
+        callDebugLog('appUrlOpen: URL parse failed', { url })
         return
       }
       if (parsed.protocol !== 'gupshup:' || parsed.hostname !== 'call') {
-        console.log('[callDebug] appUrlOpen: protocol/host mismatch', parsed.protocol, parsed.hostname) // TEMP diagnostic
+        callDebugLog('appUrlOpen: protocol/host mismatch', { protocol: parsed.protocol, hostname: parsed.hostname })
         return
       }
       const callId = parsed.pathname.replace(/^\//, '')
       const action = parsed.searchParams.get('action')
-      console.log('[callDebug] appUrlOpen parsed:', { callId, action }) // TEMP diagnostic
+      callDebugLog('appUrlOpen parsed', { callId, action })
       if (!callId || !action) return
       setIncoming(null)
       if (action === 'accept') router.push(`/calls/${callId}?autoaccept=1`)
