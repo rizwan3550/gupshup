@@ -495,6 +495,17 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     setMessages((data ?? []) as Message[])
   }
 
+  // Only actually marks the thread read while the tab/window is in the
+  // foreground -- a backgrounded or minimized browser tab still receives
+  // Realtime INSERT events and was marking every message read the instant
+  // it arrived, regardless of whether anyone was actually looking at it,
+  // which is why blue ticks showed up for messages nobody had seen yet.
+  const markThreadRead = () => {
+    if (canPost && document.visibilityState === 'visible') {
+      supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }).then(() => {})
+    }
+  }
+
   useEffect(() => {
     loadMessages().then(() => setLoading(false))
     // supabase-js query/RPC builders are lazy thenables -- the request is
@@ -503,8 +514,14 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     // and threw it away: mark_chat_read has never once fired in
     // production, which is also why unread badges never cleared for
     // anyone, not just why read receipts didn't turn blue.
-    if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }).then(() => {})
+    markThreadRead()
     supabase.rpc('chat_thread_muted_for_me', { p_group_id: groupId }).then(({ data }) => setThreadMuted(!!data))
+    // Catches up any messages that arrived while this tab was backgrounded
+    // -- coming back to a chat that's already open should mark it read
+    // without needing a brand new message to trigger it.
+    const onVisible = () => markThreadRead()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId])
 
@@ -594,7 +611,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       channel = supabase
         .channel(`chat-thread:${groupId}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
-          () => { loadMessages(); if (canPost) supabase.rpc('mark_chat_read', { p_thread_type: 'chat_group', p_thread_ref_id: groupId }).then(() => {}) })
+          () => { loadMessages(); markThreadRead() })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
           (payload) => {
             const row = payload.new as { id: string; body: string; deleted_at: string | null; edited_at: string | null }
