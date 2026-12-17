@@ -5,25 +5,23 @@ import { createClient } from '@/lib/supabase/client'
 
 const STATIC_ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
 
-// Metered's "credential" API key is scoped per-credential and explicitly
-// documented as safe to use from front-end code (unlike their account-wide
-// "secret" key, which must stay server-side) -- see
-// https://www.metered.ca/docs/turn-rest-api/get-credential/. Free tier is
-// 20GB/month of relayed TURN traffic. Without these two env vars set,
-// calling falls back to STUN-only (same-network / favorable-NAT calls keep
-// working; many real carrier NATs won't connect without a TURN relay).
+// Free tier is 20GB/month of relayed TURN traffic (Metered's Open Relay
+// plan). The actual Metered secret key lives server-side only
+// (api/turn-credentials mints a short-lived credential and returns just
+// the resulting iceServers array) -- nothing Metered-specific is ever
+// present in this bundle. Without METERED_TURN_DOMAIN/_SECRET_KEY set on
+// the server, that route returns an empty list and calling falls back to
+// STUN-only (same-network / favorable-NAT calls keep working; many real
+// carrier NATs won't connect without a TURN relay).
 async function fetchIceServers(): Promise<RTCIceServer[]> {
-  const domain = process.env.NEXT_PUBLIC_METERED_TURN_DOMAIN
-  const apiKey = process.env.NEXT_PUBLIC_METERED_TURN_API_KEY
-  if (!domain || !apiKey) return STATIC_ICE_SERVERS
   try {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 4000)
-    const res = await fetch(`https://${domain}/api/v1/turn/credentials?apiKey=${apiKey}`, { signal: controller.signal })
+    const res = await fetch('/api/turn-credentials', { signal: controller.signal })
     clearTimeout(timeout)
     if (!res.ok) return STATIC_ICE_SERVERS
-    const servers = (await res.json()) as RTCIceServer[]
-    return Array.isArray(servers) && servers.length ? [...STATIC_ICE_SERVERS, ...servers] : STATIC_ICE_SERVERS
+    const { iceServers } = (await res.json()) as { iceServers: RTCIceServer[] }
+    return Array.isArray(iceServers) && iceServers.length ? [...STATIC_ICE_SERVERS, ...iceServers] : STATIC_ICE_SERVERS
   } catch {
     return STATIC_ICE_SERVERS
   }
