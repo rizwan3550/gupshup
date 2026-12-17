@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronRight, LogOut, Share2, Info } from 'lucide-react'
+import { ChevronRight, LogOut, Share2, Info, Bell, Lock, HardDrive } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
@@ -47,6 +47,24 @@ export default function SettingsPage() {
           </div>
           <ChevronRight size={18} className="text-gs-text-muted shrink-0" />
         </Link>
+
+        <div className="border-t border-gs-border mt-2">
+          <Link href="/settings/notifications" className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gs-surface-2 cursor-pointer text-left">
+            <Bell size={19} className="text-gs-text-muted" />
+            <span className="flex-1 text-[14px] font-sans text-gs-text">Notifications</span>
+            <ChevronRight size={18} className="text-gs-text-muted shrink-0" />
+          </Link>
+          <Link href="/settings/privacy" className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gs-surface-2 cursor-pointer text-left">
+            <Lock size={19} className="text-gs-text-muted" />
+            <span className="flex-1 text-[14px] font-sans text-gs-text">Privacy</span>
+            <ChevronRight size={18} className="text-gs-text-muted shrink-0" />
+          </Link>
+          <Link href="/settings/storage" className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gs-surface-2 cursor-pointer text-left">
+            <HardDrive size={19} className="text-gs-text-muted" />
+            <span className="flex-1 text-[14px] font-sans text-gs-text">Storage and data</span>
+            <ChevronRight size={18} className="text-gs-text-muted shrink-0" />
+          </Link>
+        </div>
 
         <div className="border-t border-gs-border mt-2">
           <button onClick={invite} className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gs-surface-2 cursor-pointer text-left">

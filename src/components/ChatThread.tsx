@@ -12,6 +12,7 @@ import {
   getIdentityKeyPair, prepareEncryptedSend, decryptMessageBody, decryptAttachmentBlob,
   reencryptBodyWithExistingKey, UNDECRYPTABLE_PLACEHOLDER,
 } from '@/lib/e2ee'
+import { shouldAutoDownload, type MediaCategory } from '@/lib/storagePrefs'
 
 interface Reaction { emoji: string; count: number; reacted_by_me: boolean }
 interface MentionTag { id: string; name: string; avatar_url: string | null }
@@ -275,16 +276,28 @@ const decryptedBlobUrlMemCache = new Map<string, string>()
 // the plain signed URL (pre-encryption history) or -- for an encrypted
 // attachment -- the signed URL's ciphertext bytes fetched and decrypted
 // client-side into a local blob: URL.
-function useAttachmentUrl(path: string, decrypt: AttachmentDecryptInfo): { url: string | null; error: string | null; retry: () => void } {
+// Once a gated attachment is tapped to download, it stays revealed for
+// the rest of this page load -- re-gating it on the next scroll-past
+// would be a worse experience than WhatsApp's own "stays downloaded
+// once you've asked for it" behavior, and the signed URL / decrypted
+// blob is already cached by path anyway.
+const revealedPaths = new Set<string>()
+
+function useAttachmentUrl(
+  path: string, decrypt: AttachmentDecryptInfo, mediaCategory: MediaCategory | null = null,
+): { url: string | null; error: string | null; retry: () => void; gated: boolean; reveal: () => void } {
   const supabase = createClient()
   const cacheKey = decrypt.encrypted ? `${path}:${decrypt.iv}` : path
   const [url, setUrl] = useState<string | null>(() =>
     decrypt.encrypted ? (decryptedBlobUrlMemCache.get(cacheKey) ?? null) : (readSignedUrlCache(path)?.url ?? null))
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [revealTick, setRevealTick] = useState(0)
+  const gated = !!path && !!mediaCategory && !url && !revealedPaths.has(path) && !shouldAutoDownload(mediaCategory)
+  const reveal = () => { revealedPaths.add(path); setRevealTick((t) => t + 1) }
 
   useEffect(() => {
-    if (!path) return
+    if (!path || gated) return
     const already = attempt === 0 && (decrypt.encrypted ? decryptedBlobUrlMemCache.get(cacheKey) : readSignedUrlCache(path)?.url)
     if (already) { setUrl(already); return }
     let cancelled = false
@@ -321,15 +334,15 @@ function useAttachmentUrl(path: string, decrypt: AttachmentDecryptInfo): { url: 
     })()
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, cacheKey, decrypt.encrypted, decrypt.iv, decrypt.myWrappedKey, decrypt.myWrapIv, attempt])
+  }, [path, cacheKey, decrypt.encrypted, decrypt.iv, decrypt.myWrappedKey, decrypt.myWrapIv, attempt, gated, revealTick])
 
-  return { url, error, retry: () => setAttempt((a) => a + 1) }
+  return { url, error, retry: () => setAttempt((a) => a + 1), gated, reveal }
 }
 
 function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl, decrypt }: {
   path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void; localPreviewUrl?: string; decrypt: AttachmentDecryptInfo
 }) {
-  const { url, error: loadError, retry } = useAttachmentUrl(path, decrypt)
+  const { url, error: loadError, retry, gated, reveal } = useAttachmentUrl(path, decrypt, kind === 'image' ? 'photos' : 'voice')
   const [playbackError, setPlaybackError] = useState<string | null>(null)
   const error = loadError ?? playbackError
   const [fullscreen, setFullscreen] = useState(false)
@@ -348,6 +361,14 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl, decry
         <audio controls src={localPreviewUrl} className="h-9 opacity-70" style={{ maxWidth: 220 }} />
         {duration != null && <span className="text-[11px] text-gs-text-muted font-sans">{Math.round(duration)}s</span>}
       </div>
+    )
+  }
+  if (gated) {
+    return (
+      <button onClick={reveal} className="w-40 h-28 flex flex-col items-center justify-center gap-1.5 bg-gs-surface-2 rounded-lg cursor-pointer">
+        <Download size={20} className="text-gs-text-muted" />
+        <span className="text-[11.5px] font-sans text-gs-text-muted">Tap to download</span>
+      </button>
     )
   }
   if (error) {
@@ -402,9 +423,19 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl, decry
 // image already visible in the thread opens here instantly instead of
 // re-fetching.
 function MediaThumb({ path, kind, duration, decrypt }: { path: string; kind: 'image' | 'voice'; duration: number | null; decrypt: AttachmentDecryptInfo }) {
-  const { url } = useAttachmentUrl(path, decrypt)
+  const { url, gated, reveal } = useAttachmentUrl(path, decrypt, kind === 'image' ? 'photos' : 'voice')
   const [fullscreen, setFullscreen] = useState(false)
 
+  if (gated) {
+    return (
+      <button
+        onClick={reveal}
+        className={`flex flex-col items-center justify-center gap-1 bg-gs-surface-2 rounded-lg cursor-pointer ${kind === 'image' ? 'w-full aspect-square' : 'w-full h-12'}`}
+      >
+        <Download size={16} className="text-gs-text-muted" />
+      </button>
+    )
+  }
   if (!url) return <div className={kind === 'image' ? 'w-full aspect-square bg-gs-surface-2 rounded-lg animate-pulse' : 'w-full h-12 bg-gs-surface-2 rounded-lg animate-pulse'} />
 
   if (kind === 'voice') {
@@ -443,20 +474,22 @@ function ReplyThumb({ path, decrypt }: { path: string; decrypt: AttachmentDecryp
 function FileBubble({ path, fileName, fileSizeBytes, mine, time, decrypt }: {
   path: string; fileName: string | null; fileSizeBytes: number | null; mine: boolean; time: string; decrypt: AttachmentDecryptInfo
 }) {
-  const { url } = useAttachmentUrl(path, decrypt)
+  const { url, gated, reveal } = useAttachmentUrl(path, decrypt, 'documents')
 
   return (
     <a
       href={url ?? undefined}
       target="_blank"
       rel="noopener noreferrer"
-      onClick={(e) => { e.stopPropagation(); if (!url) e.preventDefault() }}
+      onClick={(e) => { e.stopPropagation(); if (gated) { e.preventDefault(); reveal() } else if (!url) e.preventDefault() }}
       className="flex items-center gap-2.5 min-w-[180px] cursor-pointer"
     >
-      <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${mine ? 'bg-white/15' : 'bg-gs-bg'}`}><FileText size={20} /></span>
+      <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${mine ? 'bg-white/15' : 'bg-gs-bg'}`}>
+        {gated ? <Download size={18} /> : <FileText size={20} />}
+      </span>
       <span className="flex-1 min-w-0">
         <span className="block truncate text-[14.5px] font-medium">{fileName ?? 'Document'}</span>
-        <span className={`block text-[11px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{formatFileSize(fileSizeBytes)}</span>
+        <span className={`block text-[11px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{gated ? 'Tap to download' : formatFileSize(fileSizeBytes)}</span>
       </span>
       {time && <span className={`shrink-0 text-[10px] select-none self-end ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{time}</span>}
     </a>
