@@ -55,6 +55,7 @@ export default function GroupThreadPage() {
       </div>
       <ChatThread
         groupId={groupId}
+        groupKind="custom"
         myId={myId}
         canModerate={false}
         canPost={!adminOnlyPosting || iAmAdmin}

@@ -35,6 +35,7 @@ export default function CommitteeChatPage() {
       </div>
       <ChatThread
         groupId={groupId}
+        groupKind="committee"
         myId={committeeAdminId}
         canModerate={false}
         accentBg="bg-gs-primary"

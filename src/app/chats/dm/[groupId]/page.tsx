@@ -120,6 +120,7 @@ export default function DmThreadPage() {
       <ChatThread
         ref={chatRef}
         groupId={groupId}
+        groupKind="dm"
         myId={myId}
         canModerate={false}
         canPost={!blocked}

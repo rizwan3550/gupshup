@@ -8,6 +8,10 @@ import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
 import { Avatar } from '@/components/Avatar'
 import { ForwardModal, ForwardableMessage } from '@/components/ForwardModal'
+import {
+  getIdentityKeyPair, getPublicKeyJwkFor, prepareEncryptedSend, decryptMessageBody, decryptAttachmentBlob,
+  reencryptBodyWithExistingKey, UNDECRYPTABLE_PLACEHOLDER,
+} from '@/lib/e2ee'
 
 interface Reaction { emoji: string; count: number; reacted_by_me: boolean }
 interface MentionTag { id: string; name: string; avatar_url: string | null }
@@ -38,6 +42,26 @@ interface Message {
   edited: boolean
   pending?: boolean
   localPreviewUrl?: string
+  // End-to-end encryption (dm/custom chats only -- see src/lib/e2ee.ts).
+  // Field names match get_chat_messages' columns directly, same
+  // convention as reply_to_kind/attachment_file_name above. `body`/
+  // `reply_to_body` hold the already-DECRYPTED plaintext by the time a
+  // Message reaches the rest of this component; these fields exist only
+  // so attachment bytes (fetched separately, lazily, by path) can be
+  // decrypted too, and so editing can re-encrypt in place.
+  encrypted?: boolean
+  body_iv?: string | null
+  attachment_iv?: string | null
+  attachment_file_name_iv?: string | null
+  my_wrapped_key?: string | null
+  my_wrap_iv?: string | null
+  sender_public_key_jwk?: JsonWebKey | null
+  reply_to_encrypted?: boolean
+  reply_to_body_iv?: string | null
+  reply_to_attachment_iv?: string | null
+  reply_to_my_wrapped_key?: string | null
+  reply_to_my_wrap_iv?: string | null
+  reply_to_sender_public_key_jwk?: JsonWebKey | null
 }
 interface MutedMember { key: string; portal_user_id: string | null; admin_user_id: string | null; name: string | null; reason: string | null }
 interface MemberOption { id: string; name: string; is_portal: boolean; avatar_url: string | null }
@@ -232,35 +256,83 @@ function writeSignedUrlCache(path: string, url: string, expiresAt: number) {
   try { window.localStorage.setItem(SIGNED_URL_STORAGE_PREFIX + path, JSON.stringify(entry)) } catch { /* ignore */ }
 }
 
-function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void; localPreviewUrl?: string }) {
+export interface AttachmentDecryptInfo {
+  encrypted: boolean
+  iv: string | null | undefined
+  myWrappedKey: string | null | undefined
+  myWrapIv: string | null | undefined
+  senderPublicKeyJwk: JsonWebKey | null | undefined
+}
+
+// Decrypted attachment bytes become a blob: URL, which (unlike a signed
+// URL) is only ever valid within this page's current JS session --
+// never persisted to localStorage, only kept in memory for as long as
+// the tab lives, since a reload gets a brand-new blob: URL anyway.
+const decryptedBlobUrlMemCache = new Map<string, string>()
+
+// Shared by every attachment-rendering component below: resolves a
+// storage path to a usable <img src>/<audio src>/<a href> URL, either
+// the plain signed URL (pre-encryption history) or -- for an encrypted
+// attachment -- the signed URL's ciphertext bytes fetched and decrypted
+// client-side into a local blob: URL.
+function useAttachmentUrl(path: string, decrypt: AttachmentDecryptInfo): { url: string | null; error: string | null; retry: () => void } {
   const supabase = createClient()
-  const [url, setUrl] = useState<string | null>(() => readSignedUrlCache(path)?.url ?? null)
+  const cacheKey = decrypt.encrypted ? `${path}:${decrypt.iv}` : path
+  const [url, setUrl] = useState<string | null>(() =>
+    decrypt.encrypted ? (decryptedBlobUrlMemCache.get(cacheKey) ?? null) : (readSignedUrlCache(path)?.url ?? null))
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [fullscreen, setFullscreen] = useState(false)
 
   useEffect(() => {
-    // No real storage path yet -- still uploading, the local blob preview
-    // below is doing the showing. Nothing to fetch until the path exists.
     if (!path) return
-    const cached = attempt === 0 ? readSignedUrlCache(path) : null
-    if (cached) { setUrl(cached.url); return }
+    const already = attempt === 0 && (decrypt.encrypted ? decryptedBlobUrlMemCache.get(cacheKey) : readSignedUrlCache(path)?.url)
+    if (already) { setUrl(already); return }
     let cancelled = false
     setUrl(null)
     setError(null)
-    supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS).then(({ data, error: err }) => {
+    ;(async () => {
+      const { data, error: signErr } = await supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS)
       if (cancelled) return
-      if (err || !data?.signedUrl) {
-        console.error('[AttachmentView] createSignedUrl failed', err)
-        setError(err?.message ?? 'Could not load this attachment')
+      if (signErr || !data?.signedUrl) { setError(signErr?.message ?? 'Could not load this attachment'); return }
+      if (!decrypt.encrypted) {
+        writeSignedUrlCache(path, data.signedUrl, Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000)
+        setUrl(data.signedUrl)
         return
       }
-      writeSignedUrlCache(path, data.signedUrl, Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000)
-      setUrl(data.signedUrl)
-    })
+      if (!decrypt.iv || !decrypt.myWrappedKey || !decrypt.myWrapIv || !decrypt.senderPublicKeyJwk) {
+        setError(UNDECRYPTABLE_PLACEHOLDER)
+        return
+      }
+      try {
+        const resp = await fetch(data.signedUrl)
+        const ciphertextBlob = await resp.blob()
+        const { privateKey } = await getIdentityKeyPair(supabase)
+        const plainBlob = await decryptAttachmentBlob(privateKey, ciphertextBlob, decrypt.iv, {
+          wrappedKey: decrypt.myWrappedKey, wrapIv: decrypt.myWrapIv, senderPublicKeyJwk: decrypt.senderPublicKeyJwk,
+        })
+        if (cancelled) return
+        if (!plainBlob) { setError(UNDECRYPTABLE_PLACEHOLDER); return }
+        const blobUrl = URL.createObjectURL(plainBlob)
+        decryptedBlobUrlMemCache.set(cacheKey, blobUrl)
+        setUrl(blobUrl)
+      } catch {
+        if (!cancelled) setError('Could not load this attachment')
+      }
+    })()
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, attempt])
+  }, [path, cacheKey, decrypt.encrypted, decrypt.iv, decrypt.myWrappedKey, decrypt.myWrapIv, attempt])
+
+  return { url, error, retry: () => setAttempt((a) => a + 1) }
+}
+
+function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl, decrypt }: {
+  path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void; localPreviewUrl?: string; decrypt: AttachmentDecryptInfo
+}) {
+  const { url, error: loadError, retry } = useAttachmentUrl(path, decrypt)
+  const [playbackError, setPlaybackError] = useState<string | null>(null)
+  const error = loadError ?? playbackError
+  const [fullscreen, setFullscreen] = useState(false)
 
   if (!path && localPreviewUrl) {
     return kind === 'image' ? (
@@ -281,8 +353,8 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { p
   if (error) {
     return (
       <div className="w-40 flex flex-col items-center gap-1.5 bg-gs-surface-2 rounded-lg p-3">
-        <p className="text-[11.5px] text-gs-text-muted font-sans text-center">Couldn&apos;t load</p>
-        <button onClick={() => setAttempt((a) => a + 1)} className="text-[11.5px] font-sans font-semibold text-gs-primary cursor-pointer">Retry</button>
+        <p className="text-[11.5px] text-gs-text-muted font-sans text-center">{error === UNDECRYPTABLE_PLACEHOLDER ? error : "Couldn't load"}</p>
+        {error !== UNDECRYPTABLE_PLACEHOLDER && <button onClick={() => { setPlaybackError(null); retry() }} className="text-[11.5px] font-sans font-semibold text-gs-primary cursor-pointer">Retry</button>}
       </div>
     )
   }
@@ -295,7 +367,7 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { p
           alt=""
           onLoad={onLoaded}
           onClick={() => setFullscreen(true)}
-          onError={() => { console.error('[AttachmentView] image failed to load', url); setError('Could not load this image') }}
+          onError={() => { console.error('[AttachmentView] image failed to load', url); setPlaybackError('Could not load this image') }}
           className="max-w-[240px] max-h-[320px] rounded-lg object-cover cursor-pointer"
         />
         {fullscreen && (
@@ -318,7 +390,7 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { p
         src={url}
         className="h-9"
         style={{ maxWidth: 220 }}
-        onError={() => { console.error('[AttachmentView] audio failed to load', url); setError('Could not load this voice message') }}
+        onError={() => { console.error('[AttachmentView] audio failed to load', url); setPlaybackError('Could not load this voice message') }}
       />
       {duration != null && <span className="text-[11px] text-gs-text-muted font-sans">{Math.round(duration)}s</span>}
     </div>
@@ -329,22 +401,9 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl }: { p
 // the same localStorage-backed cache AttachmentView writes to, so an
 // image already visible in the thread opens here instantly instead of
 // re-fetching.
-function MediaThumb({ path, kind, duration }: { path: string; kind: 'image' | 'voice'; duration: number | null }) {
-  const supabase = createClient()
-  const [url, setUrl] = useState<string | null>(() => readSignedUrlCache(path)?.url ?? null)
+function MediaThumb({ path, kind, duration, decrypt }: { path: string; kind: 'image' | 'voice'; duration: number | null; decrypt: AttachmentDecryptInfo }) {
+  const { url } = useAttachmentUrl(path, decrypt)
   const [fullscreen, setFullscreen] = useState(false)
-
-  useEffect(() => {
-    if (url) return
-    let cancelled = false
-    supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS).then(({ data }) => {
-      if (cancelled || !data?.signedUrl) return
-      writeSignedUrlCache(path, data.signedUrl, Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000)
-      setUrl(data.signedUrl)
-    })
-    return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path])
 
   if (!url) return <div className={kind === 'image' ? 'w-full aspect-square bg-gs-surface-2 rounded-lg animate-pulse' : 'w-full h-12 bg-gs-surface-2 rounded-lg animate-pulse'} />
 
@@ -374,42 +433,17 @@ function MediaThumb({ path, kind, duration }: { path: string; kind: 'image' | 'v
 
 // Small image preview for a reply-quote -- WhatsApp shows the actual
 // thumbnail of the photo being replied to, not just "Photo" as text.
-function ReplyThumb({ path }: { path: string }) {
-  const supabase = createClient()
-  const [url, setUrl] = useState<string | null>(() => readSignedUrlCache(path)?.url ?? null)
-
-  useEffect(() => {
-    if (url) return
-    let cancelled = false
-    supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS).then(({ data }) => {
-      if (cancelled || !data?.signedUrl) return
-      writeSignedUrlCache(path, data.signedUrl, Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000)
-      setUrl(data.signedUrl)
-    })
-    return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path])
-
+function ReplyThumb({ path, decrypt }: { path: string; decrypt: AttachmentDecryptInfo }) {
+  const { url } = useAttachmentUrl(path, decrypt)
   if (!url) return <div className="w-9 h-9 rounded-md bg-gs-surface-2 animate-pulse shrink-0" />
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={url} alt="" className="w-9 h-9 rounded-md object-cover shrink-0" />
 }
 
-function FileBubble({ path, fileName, fileSizeBytes, mine, time }: { path: string; fileName: string | null; fileSizeBytes: number | null; mine: boolean; time: string }) {
-  const supabase = createClient()
-  const [url, setUrl] = useState<string | null>(() => readSignedUrlCache(path)?.url ?? null)
-
-  useEffect(() => {
-    if (url) return
-    let cancelled = false
-    supabase.storage.from('chat_media').createSignedUrl(path, SIGNED_URL_TTL_SECONDS).then(({ data }) => {
-      if (cancelled || !data?.signedUrl) return
-      writeSignedUrlCache(path, data.signedUrl, Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000)
-      setUrl(data.signedUrl)
-    })
-    return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path])
+function FileBubble({ path, fileName, fileSizeBytes, mine, time, decrypt }: {
+  path: string; fileName: string | null; fileSizeBytes: number | null; mine: boolean; time: string; decrypt: AttachmentDecryptInfo
+}) {
+  const { url } = useAttachmentUrl(path, decrypt)
 
   return (
     <a
@@ -434,6 +468,7 @@ function FileBubble({ path, fileName, fileSizeBytes, mine, time }: { path: strin
 // from GupShup's own UI shell instead of the portal/admin dashboards.
 const ChatThread = forwardRef<ChatThreadHandle, {
   groupId: string
+  groupKind: 'general' | 'committee' | 'dm' | 'custom'
   myId: string | null
   canModerate: boolean
   canPost?: boolean
@@ -445,10 +480,16 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   placeholder: string
   emptyText: string
 }>(function ChatThread({
-  groupId, myId, canModerate, canPost = true, noPostMessage, hideOverflowTrigger, showSenderHeader = true, onMutedChange, accentBg, placeholder, emptyText,
+  groupId, groupKind, myId, canModerate, canPost = true, noPostMessage, hideOverflowTrigger, showSenderHeader = true, onMutedChange, accentBg, placeholder, emptyText,
 }, ref) {
   const supabase = createClient()
   const [messages, setMessages] = useState<Message[]>([])
+  // Lets the realtime UPDATE handler (an edit) read the current message's
+  // already-unwrapped key material synchronously, without needing
+  // `messages` itself in its effect's dependency array (that would tear
+  // down and resubscribe the whole channel on every message change).
+  const messagesRef = useRef<Message[]>([])
+  useEffect(() => { messagesRef.current = messages }, [messages])
   const [body, setBody] = useState('')
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
@@ -458,7 +499,17 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   const [muted, setMuted] = useState<MutedMember[]>([])
   const [mediaOpen, setMediaOpen] = useState(false)
   const [mediaLoading, setMediaLoading] = useState(false)
-  const [mediaItems, setMediaItems] = useState<{ id: string; kind: 'image' | 'voice' | 'file'; attachment_path: string; attachment_duration_seconds: number | null; attachment_file_name: string | null; attachment_file_size_bytes: number | null }[]>([])
+  interface MediaItem {
+    id: string; kind: 'image' | 'voice' | 'file'; attachment_path: string; attachment_duration_seconds: number | null
+    attachment_file_name: string | null; attachment_file_size_bytes: number | null
+    encrypted: boolean; attachment_iv: string | null; attachment_file_name_iv: string | null
+    chat_message_keys: { wrapped_key: string; wrap_iv: string; sender_public_key_jwk: JsonWebKey }[]
+  }
+  const [mediaItems, setMediaItems] = useState<MediaItem[]>([])
+  const mediaItemDecrypt = (m: MediaItem): AttachmentDecryptInfo => {
+    const key = m.chat_message_keys[0]
+    return { encrypted: m.encrypted, iv: m.attachment_iv, myWrappedKey: key?.wrapped_key, myWrapIv: key?.wrap_iv, senderPublicKeyJwk: key?.sender_public_key_jwk }
+  }
   const [replyingTo, setReplyingTo] = useState<Message | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
@@ -490,9 +541,49 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   const recordedChunksRef = useRef<Blob[]>([])
   const recordStartRef = useRef<number>(0)
 
+  // Decryption happens once, right here, immediately after fetching --
+  // every other place in this component (search, export, reply preview,
+  // the composer's "replying to" bar) just reads `body` on an already-
+  // loaded Message and works completely unchanged, because by the time
+  // any of that code runs, `body` is already plaintext.
+  const decryptLoadedMessages = async (rows: Message[]): Promise<Message[]> => {
+    if (!rows.some((r) => r.encrypted || r.reply_to_encrypted)) return rows
+    const { privateKey } = await getIdentityKeyPair(supabase)
+    return Promise.all(rows.map(async (r) => {
+      let body = r.body
+      let reply_to_body = r.reply_to_body
+      let attachment_file_name = r.attachment_file_name
+      if (r.encrypted) {
+        body = await decryptMessageBody(privateKey, {
+          body: r.body, encrypted: true, body_iv: r.body_iv ?? null,
+          my_wrapped_key: r.my_wrapped_key ?? null, my_wrap_iv: r.my_wrap_iv ?? null, sender_public_key_jwk: r.sender_public_key_jwk ?? null,
+        })
+        // Same content key as the body -- decryptMessageBody is really
+        // just "decrypt this ciphertext string with this key material",
+        // reused here for the file name so FileBubble/MediaThumb only
+        // ever need to deal with the attachment BYTES, not a second
+        // decrypt step of their own.
+        if (attachment_file_name && r.attachment_file_name_iv) {
+          attachment_file_name = await decryptMessageBody(privateKey, {
+            body: attachment_file_name, encrypted: true, body_iv: r.attachment_file_name_iv,
+            my_wrapped_key: r.my_wrapped_key ?? null, my_wrap_iv: r.my_wrap_iv ?? null, sender_public_key_jwk: r.sender_public_key_jwk ?? null,
+          })
+        }
+      }
+      if (r.reply_to_encrypted && reply_to_body != null) {
+        reply_to_body = await decryptMessageBody(privateKey, {
+          body: reply_to_body, encrypted: true, body_iv: r.reply_to_body_iv ?? null,
+          my_wrapped_key: r.reply_to_my_wrapped_key ?? null, my_wrap_iv: r.reply_to_my_wrap_iv ?? null,
+          sender_public_key_jwk: r.reply_to_sender_public_key_jwk ?? null,
+        })
+      }
+      return { ...r, body, reply_to_body, attachment_file_name }
+    }))
+  }
+
   const loadMessages = async () => {
     const { data } = await supabase.rpc('get_chat_messages', { p_group_id: groupId })
-    setMessages((data ?? []) as Message[])
+    setMessages(await decryptLoadedMessages((data ?? []) as Message[]))
   }
 
   // Only actually marks the thread read while the tab/window is in the
@@ -613,9 +704,26 @@ const ChatThread = forwardRef<ChatThreadHandle, {
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
           () => { loadMessages(); markThreadRead() })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages', filter: `group_id=eq.${groupId}` },
-          (payload) => {
-            const row = payload.new as { id: string; body: string; deleted_at: string | null; edited_at: string | null }
-            setMessages((cur) => cur.map((m) => m.id === row.id ? { ...m, body: row.body, is_deleted: !!row.deleted_at, edited: !!row.edited_at } : m))
+          async (payload) => {
+            const row = payload.new as { id: string; body: string; body_iv: string | null; encrypted: boolean; deleted_at: string | null; edited_at: string | null }
+            // An edit's realtime payload only carries chat_messages' own
+            // columns (new ciphertext + nonce), not the chat_message_keys
+            // join -- reuse the key material already sitting on the
+            // in-memory message (edits never change the content key).
+            let body = row.body
+            if (row.encrypted) {
+              const existing = messagesRef.current.find((m) => m.id === row.id)
+              if (existing?.my_wrapped_key && existing.my_wrap_iv && existing.sender_public_key_jwk) {
+                const { privateKey } = await getIdentityKeyPair(supabase)
+                body = await decryptMessageBody(privateKey, {
+                  body: row.body, encrypted: true, body_iv: row.body_iv ?? null,
+                  my_wrapped_key: existing.my_wrapped_key ?? null, my_wrap_iv: existing.my_wrap_iv ?? null, sender_public_key_jwk: existing.sender_public_key_jwk ?? null,
+                })
+              } else {
+                body = UNDECRYPTABLE_PLACEHOLDER
+              }
+            }
+            setMessages((cur) => cur.map((m) => m.id === row.id ? { ...m, body, body_iv: row.body_iv, is_deleted: !!row.deleted_at, edited: !!row.edited_at } : m))
           })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_reactions' }, () => { loadMessages() })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_read_marks', filter: `thread_ref_id=eq.${groupId}` }, () => { loadMessages() })
@@ -689,9 +797,15 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   // waiting for send() to create one only after attachmentPath exists.
   // `bodyOverride` lets a caller supply the message body directly (e.g.
   // shareLocation's lat/lng JSON) instead of whatever's in the composer.
+  // `attachment` is handed the ORIGINAL plaintext blob -- send() owns
+  // both the encryption decision and the storage upload, since an
+  // encrypted attachment's bytes and its caption/body text share one
+  // content key and must be prepared together.
   const send = async (
-    kind: 'text' | 'image' | 'voice' | 'file' | 'location' = 'text', attachmentPath: string | null = null, durationSeconds: number | null = null,
-    existingTempId?: string, fileName?: string | null, fileSizeBytes?: number | null, bodyOverride?: string,
+    kind: 'text' | 'image' | 'voice' | 'file' | 'location' = 'text',
+    attachment: { blob: Blob; ext: string; contentType: string; fileName: string | null; sizeBytes: number } | null = null,
+    durationSeconds: number | null = null,
+    existingTempId?: string, bodyOverride?: string,
   ) => {
     if (kind === 'text' && !body.trim()) return
     if (sending) return
@@ -707,18 +821,49 @@ const ChatThread = forwardRef<ChatThreadHandle, {
 
     const tempId = existingTempId ?? `pending-${crypto.randomUUID()}`
     if (!existingTempId) {
-      setMessages((cur) => [...cur, buildOptimisticMessage(tempId, kind, text, attachmentPath, durationSeconds, replyMsg, undefined, fileName, fileSizeBytes)])
+      setMessages((cur) => [...cur, buildOptimisticMessage(tempId, kind, text, null, durationSeconds, replyMsg, undefined, attachment?.fileName, attachment?.sizeBytes)])
     }
 
     try {
-      const { error } = await supabase.rpc('post_community_chat_message', {
-        p_group_id: groupId, p_body: text, p_reply_to_message_id: replyMsg?.id ?? null,
-        p_kind: kind, p_attachment_path: attachmentPath, p_attachment_duration_seconds: durationSeconds,
-        p_mentioned_portal_ids: mentionedPortalIds.length ? mentionedPortalIds : null,
-        p_mentioned_admin_ids: mentionedAdminIds.length ? mentionedAdminIds : null,
-        p_attachment_file_name: fileName ?? null, p_attachment_file_size_bytes: fileSizeBytes ?? null,
-      })
-      if (error) throw error
+      const prepared = await prepareEncryptedSend(
+        supabase, groupId, groupKind, text,
+        attachment ? { blob: attachment.blob, fileName: attachment.fileName } : undefined,
+      )
+
+      let attachmentPath: string | null = null
+      if (attachment) {
+        attachmentPath = `${groupId}/${crypto.randomUUID()}.${attachment.ext}`
+        await withUploadRetry(async () => {
+          const { error: upErr } = await supabase.storage.from('chat_media').upload(
+            attachmentPath!, prepared.attachmentBlob ?? attachment.blob,
+            { contentType: prepared.encrypted ? 'application/octet-stream' : attachment.contentType },
+          )
+          if (upErr) throw upErr
+        })
+      }
+
+      if (prepared.encrypted) {
+        const { error } = await supabase.rpc('post_encrypted_chat_message', {
+          p_group_id: groupId, p_body_ciphertext: prepared.bodyCiphertext, p_body_iv: prepared.bodyIv,
+          p_recipient_keys: prepared.recipientKeys, p_reply_to_message_id: replyMsg?.id ?? null,
+          p_kind: kind, p_attachment_path: attachmentPath, p_attachment_iv: prepared.attachmentIv ?? null,
+          p_attachment_duration_seconds: durationSeconds,
+          p_attachment_file_name_ciphertext: prepared.fileNameCiphertext ?? null, p_attachment_file_name_iv: prepared.fileNameIv ?? null,
+          p_attachment_file_size_bytes: attachment?.sizeBytes ?? null,
+          p_mentioned_portal_ids: mentionedPortalIds.length ? mentionedPortalIds : null,
+          p_mentioned_admin_ids: mentionedAdminIds.length ? mentionedAdminIds : null,
+        })
+        if (error) throw error
+      } else {
+        const { error } = await supabase.rpc('post_community_chat_message', {
+          p_group_id: groupId, p_body: text, p_reply_to_message_id: replyMsg?.id ?? null,
+          p_kind: kind, p_attachment_path: attachmentPath, p_attachment_duration_seconds: durationSeconds,
+          p_mentioned_portal_ids: mentionedPortalIds.length ? mentionedPortalIds : null,
+          p_mentioned_admin_ids: mentionedAdminIds.length ? mentionedAdminIds : null,
+          p_attachment_file_name: attachment?.fileName ?? null, p_attachment_file_size_bytes: attachment?.sizeBytes ?? null,
+        })
+        if (error) throw error
+      }
       loadMessages()
     } catch (e) {
       toast.error(friendlyError(e))
@@ -732,11 +877,23 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   const submitEdit = async () => {
     const id = editingId
     const text = body.trim()
-    if (!id || !text || sending) return
+    const original = messages.find((m) => m.id === id)
+    if (!id || !text || !original || sending) return
     setSending(true)
     try {
-      const { error } = await supabase.rpc('edit_chat_message', { p_message_id: id, p_new_body: text })
-      if (error) throw error
+      if (original.encrypted) {
+        const { privateKey } = await getIdentityKeyPair(supabase)
+        if (!original.my_wrapped_key || !original.my_wrap_iv || !original.sender_public_key_jwk) throw new Error(UNDECRYPTABLE_PLACEHOLDER)
+        const reenc = await reencryptBodyWithExistingKey(privateKey, {
+          wrappedKey: original.my_wrapped_key, wrapIv: original.my_wrap_iv, senderPublicKeyJwk: original.sender_public_key_jwk,
+        }, text)
+        if (!reenc) throw new Error('Could not re-encrypt this message')
+        const { error } = await supabase.rpc('edit_encrypted_chat_message', { p_message_id: id, p_new_body_ciphertext: reenc.bodyCiphertext, p_new_body_iv: reenc.bodyIv })
+        if (error) throw error
+      } else {
+        const { error } = await supabase.rpc('edit_chat_message', { p_message_id: id, p_new_body: text })
+        if (error) throw error
+      }
       setMessages((cur) => cur.map((m) => m.id === id ? { ...m, body: text, edited: true } : m))
       setEditingId(null)
       setBody('')
@@ -791,12 +948,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     setMessages((cur) => [...cur, buildOptimisticMessage(tempId, 'image', '', null, null, replyingTo, localPreviewUrl)])
     try {
       const { blob, ext } = await compressImage(file)
-      const path = `${groupId}/${crypto.randomUUID()}.${ext}`
-      await withUploadRetry(async () => {
-        const { error: upErr } = await supabase.storage.from('chat_media').upload(path, blob, { contentType: blob.type || 'image/jpeg' })
-        if (upErr) throw upErr
-      })
-      await send('image', path, null, tempId)
+      await send('image', { blob, ext, contentType: blob.type || 'image/jpeg', fileName: null, sizeBytes: blob.size }, null, tempId)
     } catch (e) {
       toast.error(friendlyError(e))
       setMessages((cur) => cur.filter((m) => m.id !== tempId))
@@ -828,12 +980,8 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       // the read to happen up front and fail with a clear reason if the
       // document genuinely can't be read.
       const buffer = await file.arrayBuffer()
-      const path = `${groupId}/${crypto.randomUUID()}.${ext}`
-      await withUploadRetry(async () => {
-        const { error: upErr } = await supabase.storage.from('chat_media').upload(path, new Blob([buffer], { type: file.type || 'application/octet-stream' }), { contentType: file.type || 'application/octet-stream' })
-        if (upErr) throw upErr
-      })
-      await send('file', path, null, tempId, file.name, file.size)
+      const blob = new Blob([buffer], { type: file.type || 'application/octet-stream' })
+      await send('file', { blob, ext, contentType: file.type || 'application/octet-stream', fileName: file.name, sizeBytes: file.size }, null, tempId)
     } catch (e) {
       toast.error(friendlyError(e))
       setMessages((cur) => cur.filter((m) => m.id !== tempId))
@@ -848,7 +996,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const payload = JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude })
-        await send('location', null, null, undefined, null, null, payload)
+        await send('location', null, null, undefined, payload)
       },
       (err) => {
         const message = err.code === err.PERMISSION_DENIED
@@ -885,12 +1033,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
         const localPreviewUrl = URL.createObjectURL(blob)
         setMessages((cur) => [...cur, buildOptimisticMessage(tempId, 'voice', '', null, Math.round(durationSeconds), replyingTo, localPreviewUrl)])
         try {
-          const path = `${groupId}/${crypto.randomUUID()}.webm`
-          await withUploadRetry(async () => {
-            const { error: upErr } = await supabase.storage.from('chat_media').upload(path, blob, { contentType: 'audio/webm' })
-            if (upErr) throw upErr
-          })
-          await send('voice', path, Math.round(durationSeconds), tempId)
+          await send('voice', { blob, ext: 'webm', contentType: 'audio/webm', fileName: null, sizeBytes: blob.size }, Math.round(durationSeconds), tempId)
         } catch (e) {
           toast.error(friendlyError(e))
           setMessages((cur) => cur.filter((m) => m.id !== tempId))
@@ -1029,12 +1172,28 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     setMediaLoading(true)
     const { data } = await supabase
       .from('chat_messages')
-      .select('id, kind, attachment_path, attachment_duration_seconds, attachment_file_name, attachment_file_size_bytes')
+      // The embedded chat_message_keys select needs no explicit filter
+      // to "my own row" -- its own RLS policy already restricts it to
+      // that, the same way it does for get_chat_messages.
+      .select('id, kind, attachment_path, attachment_duration_seconds, attachment_file_name, attachment_file_size_bytes, encrypted, attachment_iv, attachment_file_name_iv, chat_message_keys(wrapped_key, wrap_iv, sender_public_key_jwk)')
       .eq('group_id', groupId)
       .in('kind', ['image', 'voice', 'file'])
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
-    setMediaItems((data ?? []) as { id: string; kind: 'image' | 'voice' | 'file'; attachment_path: string; attachment_duration_seconds: number | null; attachment_file_name: string | null; attachment_file_size_bytes: number | null }[])
+    const rows = (data ?? []) as MediaItem[]
+    const anyEncrypted = rows.some((r) => r.encrypted)
+    if (anyEncrypted) {
+      const { privateKey } = await getIdentityKeyPair(supabase)
+      for (const r of rows) {
+        if (r.encrypted && r.attachment_file_name && r.attachment_file_name_iv) {
+          const key = r.chat_message_keys[0]
+          r.attachment_file_name = key
+            ? await decryptMessageBody(privateKey, { body: r.attachment_file_name, encrypted: true, body_iv: r.attachment_file_name_iv, my_wrapped_key: key.wrapped_key, my_wrap_iv: key.wrap_iv, sender_public_key_jwk: key.sender_public_key_jwk })
+            : UNDECRYPTABLE_PLACEHOLDER
+        }
+      }
+    }
+    setMediaItems(rows)
     setMediaLoading(false)
   }
 
@@ -1103,7 +1262,15 @@ const ChatThread = forwardRef<ChatThreadHandle, {
           messages={selectedMessages.map((m): ForwardableMessage => ({
             id: m.id, body: m.body, kind: m.kind as 'text' | 'image' | 'voice' | 'file' | 'location',
             attachment_path: m.attachment_path, attachment_duration_seconds: m.attachment_duration_seconds,
+            // body and attachment_file_name are already plaintext here --
+            // decryptLoadedMessages replaces the ciphertext in-memory as
+            // soon as a message loads. Only the attachment BYTES in
+            // storage are still ciphertext, so ForwardModal needs this
+            // key material to decrypt them before re-encrypting per
+            // destination.
             attachment_file_name: m.attachment_file_name, attachment_file_size_bytes: m.attachment_file_size_bytes,
+            encrypted: !!m.encrypted, attachment_iv: m.attachment_iv ?? null,
+            my_wrapped_key: m.my_wrapped_key ?? null, my_wrap_iv: m.my_wrap_iv ?? null, sender_public_key_jwk: m.sender_public_key_jwk ?? null,
           }))}
           onClose={() => setShowForwardModal(false)}
           onDone={() => { setShowForwardModal(false); exitSelecting() }}
@@ -1208,7 +1375,12 @@ const ChatThread = forwardRef<ChatThreadHandle, {
 
               {m.reply_to_message_id && !m.is_deleted && (
                 <div className={`flex items-center gap-2 text-[11.5px] font-sans px-2.5 py-1 mb-0.5 rounded-lg border-l-2 max-w-[75%] ${mine ? 'border-white/60 bg-white/10 text-white/80' : 'border-gs-border bg-gs-surface-2 text-gs-text-muted'}`}>
-                  {m.reply_to_kind === 'image' && m.reply_to_attachment_path && <ReplyThumb path={m.reply_to_attachment_path} />}
+                  {m.reply_to_kind === 'image' && m.reply_to_attachment_path && (
+                    <ReplyThumb path={m.reply_to_attachment_path} decrypt={{
+                      encrypted: !!m.reply_to_encrypted, iv: m.reply_to_attachment_iv,
+                      myWrappedKey: m.reply_to_my_wrapped_key, myWrapIv: m.reply_to_my_wrap_iv, senderPublicKeyJwk: m.reply_to_sender_public_key_jwk,
+                    }} />
+                  )}
                   <span className="truncate">
                     <span className="font-semibold">{m.reply_to_sender_name ?? '—'}: </span>
                     {m.reply_to_kind === 'image' ? 'Photo' : m.reply_to_kind === 'voice' ? 'Voice message'
@@ -1272,10 +1444,14 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                           <span className={`float-right ml-2 mt-1 text-[10px] select-none ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
                         </>
                       ) : m.kind === 'file' ? (
-                        <FileBubble path={m.attachment_path ?? ''} fileName={m.attachment_file_name} fileSizeBytes={m.attachment_file_size_bytes} mine={mine} time={timeLabel(m.created_at)} />
+                        <FileBubble path={m.attachment_path ?? ''} fileName={m.attachment_file_name} fileSizeBytes={m.attachment_file_size_bytes} mine={mine} time={timeLabel(m.created_at)} decrypt={{
+                          encrypted: !!m.encrypted, iv: m.attachment_iv, myWrappedKey: m.my_wrapped_key, myWrapIv: m.my_wrap_iv, senderPublicKeyJwk: m.sender_public_key_jwk,
+                        }} />
                       ) : (
                         <div className="flex flex-col gap-1">
-                          <AttachmentView path={m.attachment_path ?? ''} kind={m.kind as 'image' | 'voice'} duration={m.attachment_duration_seconds} localPreviewUrl={m.localPreviewUrl} />
+                          <AttachmentView path={m.attachment_path ?? ''} kind={m.kind as 'image' | 'voice'} duration={m.attachment_duration_seconds} localPreviewUrl={m.localPreviewUrl} decrypt={{
+                            encrypted: !!m.encrypted, iv: m.attachment_iv, myWrappedKey: m.my_wrapped_key, myWrapIv: m.my_wrap_iv, senderPublicKeyJwk: m.sender_public_key_jwk,
+                          }} />
                           <span className="px-2 pb-1 flex items-end justify-between gap-2">
                             {m.body && <span className="flex-1">{renderBody(m.body, m.mentions, mine, searchQuery)}</span>}
                             <span className={`shrink-0 text-[10px] select-none ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
@@ -1356,7 +1532,12 @@ const ChatThread = forwardRef<ChatThreadHandle, {
           {replyingTo && (
             <div className="flex items-center justify-between gap-2 bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2 mb-2">
               <div className="flex items-center gap-2 min-w-0">
-                {!replyingTo.is_deleted && replyingTo.kind === 'image' && replyingTo.attachment_path && <ReplyThumb path={replyingTo.attachment_path} />}
+                {!replyingTo.is_deleted && replyingTo.kind === 'image' && replyingTo.attachment_path && (
+                  <ReplyThumb path={replyingTo.attachment_path} decrypt={{
+                    encrypted: !!replyingTo.encrypted, iv: replyingTo.attachment_iv,
+                    myWrappedKey: replyingTo.my_wrapped_key, myWrapIv: replyingTo.my_wrap_iv, senderPublicKeyJwk: replyingTo.sender_public_key_jwk,
+                  }} />
+                )}
                 <div className="min-w-0">
                   <p className="text-[11px] font-sans font-semibold text-gs-text-muted">Replying to {replyingTo.sender_name ?? '—'}</p>
                   <p className="text-[12.5px] font-sans text-gs-text truncate">
@@ -1473,14 +1654,14 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                 {mediaItems.some((m) => m.kind === 'image') && (
                   <div className="grid grid-cols-3 gap-2">
                     {mediaItems.filter((m) => m.kind === 'image').map((m) => (
-                      <MediaThumb key={m.id} path={m.attachment_path} kind="image" duration={null} />
+                      <MediaThumb key={m.id} path={m.attachment_path} kind="image" duration={null} decrypt={mediaItemDecrypt(m)} />
                     ))}
                   </div>
                 )}
                 {mediaItems.some((m) => m.kind === 'voice') && (
                   <div className="flex flex-col gap-2">
                     {mediaItems.filter((m) => m.kind === 'voice').map((m) => (
-                      <MediaThumb key={m.id} path={m.attachment_path} kind="voice" duration={m.attachment_duration_seconds} />
+                      <MediaThumb key={m.id} path={m.attachment_path} kind="voice" duration={m.attachment_duration_seconds} decrypt={mediaItemDecrypt(m)} />
                     ))}
                   </div>
                 )}
@@ -1489,7 +1670,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                     <p className="text-[11px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">Docs</p>
                     {mediaItems.filter((m) => m.kind === 'file').map((m) => (
                       <div key={m.id} className="bg-gs-surface-2 rounded-lg px-3 py-2">
-                        <FileBubble path={m.attachment_path} fileName={m.attachment_file_name} fileSizeBytes={m.attachment_file_size_bytes} mine={false} time="" />
+                        <FileBubble path={m.attachment_path} fileName={m.attachment_file_name} fileSizeBytes={m.attachment_file_size_bytes} mine={false} time="" decrypt={mediaItemDecrypt(m)} />
                       </div>
                     ))}
                   </div>

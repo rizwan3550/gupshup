@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { friendlyError } from '@/lib/errors'
 import { Avatar } from '@/components/Avatar'
 import { ChatRowData } from '@/components/ChatRow'
+import { getIdentityKeyPair, decryptAttachmentBlob, prepareEncryptedSend } from '@/lib/e2ee'
 
 export interface ForwardableMessage {
   id: string
@@ -15,6 +16,11 @@ export interface ForwardableMessage {
   attachment_duration_seconds: number | null
   attachment_file_name: string | null
   attachment_file_size_bytes: number | null
+  encrypted: boolean
+  attachment_iv: string | null
+  my_wrapped_key: string | null
+  my_wrap_iv: string | null
+  sender_public_key_jwk: JsonWebKey | null
 }
 
 function extFor(path: string) {
@@ -44,27 +50,82 @@ export function ForwardModal({ messages, onClose, onDone }: { messages: Forwarda
     return next
   })
 
+  const guessContentType = (kind: ForwardableMessage['kind'], ext: string): string => {
+    if (kind === 'image') return 'image/jpeg'
+    if (kind === 'voice') return 'audio/webm'
+    const map: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' }
+    return map[ext] ?? 'application/octet-stream'
+  }
+
   const send = async () => {
     if (picked.size === 0) return
     setSending(true)
     try {
       for (const destId of picked) {
+        const destKind = chats.find((c) => c.group_id === destId)?.kind ?? 'general'
         for (const m of messages) {
           if (m.kind === 'text' || m.kind === 'location') {
-            const { error } = await supabase.rpc('post_community_chat_message', {
-              p_group_id: destId, p_body: m.body, p_kind: m.kind, p_forwarded: true,
-            })
-            if (error) throw error
+            const prepared = await prepareEncryptedSend(supabase, destId, destKind, m.body)
+            if (prepared.encrypted) {
+              const { error } = await supabase.rpc('post_encrypted_chat_message', {
+                p_group_id: destId, p_body_ciphertext: prepared.bodyCiphertext, p_body_iv: prepared.bodyIv,
+                p_recipient_keys: prepared.recipientKeys, p_kind: m.kind, p_forwarded: true,
+              })
+              if (error) throw error
+            } else {
+              const { error } = await supabase.rpc('post_community_chat_message', {
+                p_group_id: destId, p_body: m.body, p_kind: m.kind, p_forwarded: true,
+              })
+              if (error) throw error
+            }
           } else {
-            const newPath = `${destId}/${crypto.randomUUID()}.${extFor(m.attachment_path!)}`
-            const { error: copyErr } = await supabase.storage.from('chat_media').copy(m.attachment_path!, newPath)
-            if (copyErr) throw copyErr
-            const { error } = await supabase.rpc('post_community_chat_message', {
-              p_group_id: destId, p_body: m.body || '', p_kind: m.kind, p_attachment_path: newPath,
-              p_attachment_duration_seconds: m.attachment_duration_seconds, p_forwarded: true,
-              p_attachment_file_name: m.attachment_file_name, p_attachment_file_size_bytes: m.attachment_file_size_bytes,
+            // The attachment's bytes in storage are ciphertext if the
+            // source message was encrypted -- decrypt them with the
+            // ORIGINAL message's key material before re-encrypting (or
+            // not) for this destination, since a forwarded copy always
+            // needs its own fresh content key wrapped for the new
+            // chat's own members.
+            const { data: ciphertextOrPlain, error: dlErr } = await supabase.storage.from('chat_media').download(m.attachment_path!)
+            if (dlErr || !ciphertextOrPlain) throw dlErr ?? new Error('Could not load attachment')
+            let plainBlob: Blob
+            if (m.encrypted) {
+              if (!m.attachment_iv || !m.my_wrapped_key || !m.my_wrap_iv || !m.sender_public_key_jwk) throw new Error("Can't forward this message")
+              const { privateKey } = await getIdentityKeyPair(supabase)
+              const decrypted = await decryptAttachmentBlob(privateKey, ciphertextOrPlain, m.attachment_iv, {
+                wrappedKey: m.my_wrapped_key, wrapIv: m.my_wrap_iv, senderPublicKeyJwk: m.sender_public_key_jwk,
+              })
+              if (!decrypted) throw new Error("Can't forward this message")
+              plainBlob = decrypted
+            } else {
+              plainBlob = ciphertextOrPlain
+            }
+
+            const ext = extFor(m.attachment_path!)
+            const prepared = await prepareEncryptedSend(supabase, destId, destKind, m.body || '', { blob: plainBlob, fileName: m.attachment_file_name })
+            const bytesToUpload = prepared.attachmentBlob ?? plainBlob
+            const newPath = `${destId}/${crypto.randomUUID()}.${ext}`
+            const { error: upErr } = await supabase.storage.from('chat_media').upload(newPath, bytesToUpload, {
+              contentType: prepared.encrypted ? 'application/octet-stream' : guessContentType(m.kind, ext),
             })
-            if (error) throw error
+            if (upErr) throw upErr
+
+            if (prepared.encrypted) {
+              const { error } = await supabase.rpc('post_encrypted_chat_message', {
+                p_group_id: destId, p_body_ciphertext: prepared.bodyCiphertext, p_body_iv: prepared.bodyIv,
+                p_recipient_keys: prepared.recipientKeys, p_kind: m.kind, p_attachment_path: newPath,
+                p_attachment_iv: prepared.attachmentIv ?? null, p_attachment_duration_seconds: m.attachment_duration_seconds,
+                p_attachment_file_name_ciphertext: prepared.fileNameCiphertext ?? null, p_attachment_file_name_iv: prepared.fileNameIv ?? null,
+                p_attachment_file_size_bytes: bytesToUpload.size, p_forwarded: true,
+              })
+              if (error) throw error
+            } else {
+              const { error } = await supabase.rpc('post_community_chat_message', {
+                p_group_id: destId, p_body: m.body || '', p_kind: m.kind, p_attachment_path: newPath,
+                p_attachment_duration_seconds: m.attachment_duration_seconds, p_forwarded: true,
+                p_attachment_file_name: m.attachment_file_name, p_attachment_file_size_bytes: bytesToUpload.size,
+              })
+              if (error) throw error
+            }
           }
         }
       }

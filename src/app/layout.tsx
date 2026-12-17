@@ -3,6 +3,7 @@ import { Toaster } from "sonner";
 import { PushSetup } from "@/components/PushSetup";
 import { StatusBarSetup } from "@/components/StatusBarSetup";
 import { IncomingCallListener } from "@/components/IncomingCallListener";
+import { E2eeSetup } from "@/components/E2eeSetup";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <PushSetup />
         <StatusBarSetup />
         <IncomingCallListener />
+        <E2eeSetup />
         <Toaster position="top-center" richColors theme="dark" />
       </body>
     </html>

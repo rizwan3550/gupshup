@@ -35,6 +35,7 @@ export default function VillageChatPage() {
       </div>
       <ChatThread
         groupId={groupId}
+        groupKind="general"
         myId={portalUserId}
         canModerate={false}
         accentBg="bg-gs-primary"
