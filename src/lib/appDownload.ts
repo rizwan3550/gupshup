@@ -11,6 +11,6 @@
 // Bump this (and android/app/build.gradle's versionCode/versionName
 // together) on every rebuild, uploading to the new `app/gupshup-v${N}.apk`
 // path rather than overwriting the old one.
-export const APK_VERSION = 11
+export const APK_VERSION = 12
 export const APK_DOWNLOAD_URL = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/attachments/app/gupshup-v${APK_VERSION}.apk`
 export const APK_PROXY_URL = '/api/download-apk'

@@ -146,9 +146,16 @@
          heads-up with working Accept/Decline buttons either way, just
          without taking over the whole screen); FOREGROUND_SERVICE_PHONE_CALL
          is the targetSdk-34+-required permission for a foregroundServiceType
-         of "phoneCall". -->
+         of "phoneCall", but it's not sufficient alone. Android also
+         requires MANAGE_OWN_CALLS (self-managed ConnectionService calling,
+         without becoming the default dialer) or the DIALER role, or
+         starting the service throws a SecurityException (confirmed via a
+         real-device crash: "requires permissions: all of
+         [FOREGROUND_SERVICE_PHONE_CALL] any of [MANAGE_OWN_CALLS,
+         android.app.role.DIALER]"). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
 </manifest>
