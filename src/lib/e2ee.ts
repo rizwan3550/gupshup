@@ -44,6 +44,7 @@ const DB_NAME = 'gupshup-e2ee'
 const STORE_NAME = 'keys'
 const IDENTITY_KEY_ID = 'identity'
 const DEVICE_ID_KEY = 'deviceId'
+const IDENTITY_PUBLISHED_KEY = 'identityPublished'
 
 export interface RecipientKeyInfo {
   portalUserId: string | null
@@ -155,19 +156,32 @@ let identityKeyPairPromise: Promise<CryptoKeyPair> | null = null
 // hitting IndexedDB.
 //
 // Also (re)publishes under this device's own device_id whenever this
-// device hasn't done so yet -- true for a brand new device, but also
-// true, once, for every device that already had a keypair saved from
-// before per-device registration existed (upsert_my_e2e_public_key used
-// to key on account alone, so whichever device loaded this code most
-// recently silently overwrote every other device's registration). This
-// re-publish is what lets an already-affected device rejoin the
-// multi-device key set without losing its existing identity key.
+// device hasn't CONFIRMED publishing yet -- true for a brand new
+// device, but also true, once, for every device that already had a
+// keypair saved from before per-device registration existed
+// (upsert_my_e2e_public_key used to key on account alone, so whichever
+// device loaded this code most recently silently overwrote every other
+// device's registration). This re-publish is what lets an
+// already-affected device rejoin the multi-device key set without
+// losing its existing identity key.
+//
+// Deliberately keyed on a separate "published" flag rather than on
+// getMyDeviceId() having a stored id: that id is persisted as soon as
+// it's generated, before the publish RPC call even runs, so using its
+// mere presence as the "already done" signal meant a single failed
+// upsert (e.g. a transient network error, or PostgREST's schema cache
+// not having caught up yet right after a migration) would permanently
+// wedge this device -- it'd keep seeing a locally-stored device id on
+// every future load and never retry publishing it, forever claiming a
+// device_id the server never actually received. Confirmed happening
+// live. The published flag is only written after the RPC call has
+// actually succeeded, so any failed attempt gets retried on next load.
 export function getIdentityKeyPair(supabase: SupabaseClient): Promise<CryptoKeyPair> {
   if (!identityKeyPairPromise) {
     identityKeyPairPromise = (async () => {
       const existingPair = await idbGet<CryptoKeyPair>(IDENTITY_KEY_ID)
-      const existingDeviceId = await idbGet<string>(DEVICE_ID_KEY)
-      if (existingPair?.privateKey && existingPair?.publicKey && existingDeviceId) return existingPair
+      const alreadyPublished = await idbGet<boolean>(IDENTITY_PUBLISHED_KEY)
+      if (existingPair?.privateKey && existingPair?.publicKey && alreadyPublished) return existingPair
 
       const pair = existingPair?.privateKey && existingPair?.publicKey
         ? existingPair
@@ -176,7 +190,9 @@ export function getIdentityKeyPair(supabase: SupabaseClient): Promise<CryptoKeyP
 
       const publicKeyJwk = await crypto.subtle.exportKey('jwk', pair.publicKey)
       const deviceId = await getMyDeviceId()
-      await supabase.rpc('upsert_my_e2e_public_key', { p_public_key_jwk: publicKeyJwk, p_device_id: deviceId })
+      const { error } = await supabase.rpc('upsert_my_e2e_public_key', { p_public_key_jwk: publicKeyJwk, p_device_id: deviceId })
+      if (error) throw error
+      await idbSet(IDENTITY_PUBLISHED_KEY, true)
       return pair
     })()
   }
