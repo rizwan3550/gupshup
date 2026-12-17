@@ -314,7 +314,14 @@ export async function decryptBody(myPrivateKey: CryptoKey, bodyCiphertext: strin
     const contentKey = await unwrapContentKey(myPrivateKey, key)
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64decode(bodyIv) }, contentKey, b64decode(bodyCiphertext))
     return new TextDecoder().decode(plain)
-  } catch {
+  } catch (e) {
+    const { callDebugLog } = await import('./callDebugLog')
+    callDebugLog('decryptBody failed', {
+      error: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
+      hasWrappedKey: !!key.wrappedKey, hasWrapIv: !!key.wrapIv, hasSenderJwk: !!key.senderPublicKeyJwk,
+      senderJwkKty: key.senderPublicKeyJwk?.kty, senderJwkCrv: (key.senderPublicKeyJwk as { crv?: string })?.crv,
+      myDeviceId: await getMyDeviceId().catch(() => 'error'),
+    })
     return null
   }
 }
