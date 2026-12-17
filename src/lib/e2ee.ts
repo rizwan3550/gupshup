@@ -3,42 +3,59 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 // End-to-end encryption for GupShup DMs and private groups. Scheme:
 //
-// - Each user has one long-term ECDH (P-256) identity keypair, generated
-//   on-device the first time this loads with no existing one in
-//   IndexedDB. The private key is created non-extractable -- it is
-//   never exported, logged, or sent anywhere, and WebCrypto itself
-//   refuses to let any code read its raw bytes. Only the public key
-//   (as a JWK) is uploaded, via upsert_my_e2e_public_key.
+// - Each DEVICE (not each account) has one long-term ECDH (P-256)
+//   identity keypair, generated the first time this loads with no
+//   existing one in that device's own IndexedDB -- a phone app and a
+//   desktop browser are two separate storage profiles even against the
+//   same origin and the same logged-in account, so using one account
+//   from both produces two independent keypairs. The private key is
+//   created non-extractable -- it is never exported, logged, or sent
+//   anywhere, and WebCrypto itself refuses to let any code read its raw
+//   bytes. Only the public key (as a JWK), tagged with this device's own
+//   random device_id, is uploaded via upsert_my_e2e_public_key. An
+//   account can have any number of registered devices at once.
 // - Every message gets a fresh random AES-256-GCM content key. The
 //   message body (and, for attachment messages, the file bytes and file
 //   name) is encrypted with it. That content key is then wrapped once
-//   per current chat member -- including the sender -- using an
-//   AES-GCM key derived from ECDH(my private key, their public key).
-//   ECDH is symmetric (deriveKey(myPriv, theirPub) producing the same
-//   key as deriveKey(theirPriv, myPub)), so the same wrapping key a
-//   sender uses to wrap works for a recipient to unwrap using the
-//   sender's public key.
+//   per registered DEVICE of every current chat member -- including the
+//   sender's own other devices -- using an AES-GCM key derived from
+//   ECDH(my private key, their public key). ECDH is symmetric
+//   (deriveKey(myPriv, theirPub) producing the same key as
+//   deriveKey(theirPriv, myPub)), so the same wrapping key a sender uses
+//   to wrap works for a recipient device to unwrap using the sender
+//   device's public key. A device only ever reads back the one wrapped
+//   copy made for its own device_id (get_chat_messages filters to it
+//   server-side) -- it can't even attempt to unwrap a copy wrapped for a
+//   sibling device.
 // - Known, deliberate limitation: this is static-static ECDH (both
 //   sides' long-term identity keys, no per-message ephemeral keys), not
 //   a full double ratchet, so there's no forward secrecy. A compromised
-//   private key can decrypt that person's past messages too. That's the
+//   private key can decrypt that device's past messages too. That's the
 //   right tradeoff here -- a full ratchet is a much easier protocol to
 //   get subtly wrong, and this still means the server never holds
 //   readable content.
+// - Not retroactive across the per-account -> per-device migration: a
+//   message sent while only one device's key was registered for an
+//   account stays wrapped for that one device only. There's no key
+//   available to re-wrap already-sent ciphertext for a device that
+//   hadn't registered yet at send time.
 
 const DB_NAME = 'gupshup-e2ee'
 const STORE_NAME = 'keys'
 const IDENTITY_KEY_ID = 'identity'
+const DEVICE_ID_KEY = 'deviceId'
 
 export interface RecipientKeyInfo {
   portalUserId: string | null
   adminUserId: string | null
+  deviceId: string
   publicKeyJwk: JsonWebKey
 }
 
 export interface WrappedRecipientKey {
   recipient_portal_user_id: string | null
   recipient_admin_user_id: string | null
+  recipient_device_id: string
   wrapped_key: string
   wrap_iv: string
   sender_public_key_jwk: JsonWebKey
@@ -109,41 +126,82 @@ async function idbSet(key: string, value: unknown): Promise<void> {
   })
 }
 
+let deviceIdPromise: Promise<string> | null = null
+
+// A random id generated once per browser/device storage profile and
+// persisted forever alongside the identity key, so this device can be
+// told apart from every other device the same account is used from (a
+// phone app and a desktop browser are two different storage profiles
+// even against the same origin/account). Never sent anywhere except as
+// the key under which THIS device's public key is registered.
+export function getMyDeviceId(): Promise<string> {
+  if (!deviceIdPromise) {
+    deviceIdPromise = (async () => {
+      const existing = await idbGet<string>(DEVICE_ID_KEY)
+      if (existing) return existing
+      const id = crypto.randomUUID()
+      await idbSet(DEVICE_ID_KEY, id)
+      return id
+    })()
+  }
+  return deviceIdPromise
+}
+
 let identityKeyPairPromise: Promise<CryptoKeyPair> | null = null
 
 // Loads the on-device identity keypair, generating (and publishing) a
 // new one the first time this device/browser profile is ever seen.
 // Memoized in-module so repeated calls within a session don't keep
 // hitting IndexedDB.
+//
+// Also (re)publishes under this device's own device_id whenever this
+// device hasn't done so yet -- true for a brand new device, but also
+// true, once, for every device that already had a keypair saved from
+// before per-device registration existed (upsert_my_e2e_public_key used
+// to key on account alone, so whichever device loaded this code most
+// recently silently overwrote every other device's registration). This
+// re-publish is what lets an already-affected device rejoin the
+// multi-device key set without losing its existing identity key.
 export function getIdentityKeyPair(supabase: SupabaseClient): Promise<CryptoKeyPair> {
   if (!identityKeyPairPromise) {
     identityKeyPairPromise = (async () => {
-      const existing = await idbGet<CryptoKeyPair>(IDENTITY_KEY_ID)
-      if (existing?.privateKey && existing?.publicKey) return existing
-      const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey'])
-      await idbSet(IDENTITY_KEY_ID, pair)
+      const existingPair = await idbGet<CryptoKeyPair>(IDENTITY_KEY_ID)
+      const existingDeviceId = await idbGet<string>(DEVICE_ID_KEY)
+      if (existingPair?.privateKey && existingPair?.publicKey && existingDeviceId) return existingPair
+
+      const pair = existingPair?.privateKey && existingPair?.publicKey
+        ? existingPair
+        : await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey'])
+      if (pair !== existingPair) await idbSet(IDENTITY_KEY_ID, pair)
+
       const publicKeyJwk = await crypto.subtle.exportKey('jwk', pair.publicKey)
-      await supabase.rpc('upsert_my_e2e_public_key', { p_public_key_jwk: publicKeyJwk })
+      const deviceId = await getMyDeviceId()
+      await supabase.rpc('upsert_my_e2e_public_key', { p_public_key_jwk: publicKeyJwk, p_device_id: deviceId })
       return pair
     })()
   }
   return identityKeyPairPromise
 }
 
-const publicKeyCache = new Map<string, JsonWebKey | null>()
+const deviceKeysCache = new Map<string, RecipientKeyInfo[]>()
 
-export async function getPublicKeyJwkFor(
+// Every currently-registered device for one account, not just one key --
+// a recipient can have more than one device, and a message's content key
+// needs wrapping once per device so every one of them can read it.
+export async function getDeviceKeysFor(
   supabase: SupabaseClient, portalUserId: string | null, adminUserId: string | null,
-): Promise<JsonWebKey | null> {
+): Promise<RecipientKeyInfo[]> {
   const cacheKey = portalUserId ?? adminUserId ?? ''
-  if (publicKeyCache.has(cacheKey)) return publicKeyCache.get(cacheKey) ?? null
-  const query = supabase.from('chat_e2e_public_keys').select('public_key_jwk')
+  if (deviceKeysCache.has(cacheKey)) return deviceKeysCache.get(cacheKey) ?? []
+  const query = supabase.from('chat_e2e_public_keys').select('device_id, public_key_jwk')
   const { data } = portalUserId
-    ? await query.eq('portal_user_id', portalUserId).maybeSingle()
-    : await query.eq('admin_user_id', adminUserId).maybeSingle()
-  const jwk = (data?.public_key_jwk as JsonWebKey | undefined) ?? null
-  publicKeyCache.set(cacheKey, jwk)
-  return jwk
+    ? await query.eq('portal_user_id', portalUserId)
+    : await query.eq('admin_user_id', adminUserId)
+  const rows = ((data ?? []) as { device_id: string; public_key_jwk: JsonWebKey }[]).map((r) => ({
+    portalUserId, adminUserId, deviceId: r.device_id, publicKeyJwk: r.public_key_jwk,
+  }))
+  deviceKeysCache.set(cacheKey, rows)
+  return rows
 }
 
 async function deriveWrappingKey(myPrivateKey: CryptoKey, theirPublicKeyJwk: JsonWebKey): Promise<CryptoKey> {
@@ -202,6 +260,7 @@ export async function encryptForRecipients(
     recipientKeys.push({
       recipient_portal_user_id: r.portalUserId,
       recipient_admin_user_id: r.adminUserId,
+      recipient_device_id: r.deviceId,
       wrapped_key: b64encode(wrapped),
       wrap_iv: b64encode(wrapIvBytes.buffer),
       sender_public_key_jwk: myPublicKeyJwk,
@@ -303,9 +362,9 @@ export async function prepareEncryptedSend(
 
   const recipients: RecipientKeyInfo[] = []
   for (const m of memberList) {
-    const jwk = await getPublicKeyJwkFor(supabase, m.portal_user_id, m.admin_user_id)
-    if (!jwk) return { encrypted: false, attachmentBlob: attachment?.blob }
-    recipients.push({ portalUserId: m.portal_user_id, adminUserId: m.admin_user_id, publicKeyJwk: jwk })
+    const deviceKeys = await getDeviceKeysFor(supabase, m.portal_user_id, m.admin_user_id)
+    if (!deviceKeys.length) return { encrypted: false, attachmentBlob: attachment?.blob }
+    recipients.push(...deviceKeys)
   }
 
   const myKeyPair = await getIdentityKeyPair(supabase)

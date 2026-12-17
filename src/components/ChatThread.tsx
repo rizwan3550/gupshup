@@ -10,7 +10,7 @@ import { Avatar } from '@/components/Avatar'
 import { BackIcon } from '@/components/BackIcon'
 import { ForwardModal, ForwardableMessage } from '@/components/ForwardModal'
 import {
-  getIdentityKeyPair, prepareEncryptedSend, decryptMessageBody, decryptAttachmentBlob,
+  getIdentityKeyPair, getMyDeviceId, prepareEncryptedSend, decryptMessageBody, decryptAttachmentBlob,
   reencryptBodyWithExistingKey, UNDECRYPTABLE_PLACEHOLDER,
 } from '@/lib/e2ee'
 import { shouldAutoDownload, type MediaCategory } from '@/lib/storagePrefs'
@@ -621,7 +621,8 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   }
 
   const loadMessages = async () => {
-    const { data } = await supabase.rpc('get_chat_messages', { p_group_id: groupId })
+    const myDeviceId = await getMyDeviceId()
+    const { data } = await supabase.rpc('get_chat_messages', { p_group_id: groupId, p_my_device_id: myDeviceId })
     setMessages(await decryptLoadedMessages((data ?? []) as Message[]))
   }
 
