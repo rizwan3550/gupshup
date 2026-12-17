@@ -50,12 +50,29 @@ export async function POST(req: NextRequest) {
     // as the Firebase init error above.
     return NextResponse.json({ error: 'Supabase admin client init failed', detail: err instanceof Error ? err.message : String(err) }, { status: 500 })
   }
-  const { data: row, error: rowError } = await supabase
+  // call_id/call_kind (dhab-pari migration 1079) might not have landed on
+  // this database yet -- selecting them before the migration runs would
+  // error out on every single dispatch, not just calls, since Postgres
+  // rejects the whole query for an unknown column. Falling back to the
+  // pre-1079 column set keeps every non-call notification working
+  // regardless of migration order between this deploy and that one.
+  let row: { id: string; title: string | null; body: string | null; link: string | null; portal_user_id: string | null; admin_user_id: string | null; event_type: string | null; call_id: string | null; call_kind: string | null } | null = null
+  const { data: rowWithCallCols, error: rowError } = await supabase
     .from('gupshup_notifications')
     .select('id, title, body, link, portal_user_id, admin_user_id, event_type, call_id, call_kind')
     .eq('id', id)
     .maybeSingle()
-  if (rowError) return NextResponse.json({ error: rowError.message }, { status: 500 })
+  if (rowError) {
+    const { data: rowLegacy, error: legacyError } = await supabase
+      .from('gupshup_notifications')
+      .select('id, title, body, link, portal_user_id, admin_user_id, event_type')
+      .eq('id', id)
+      .maybeSingle()
+    if (legacyError) return NextResponse.json({ error: legacyError.message }, { status: 500 })
+    row = rowLegacy ? { ...rowLegacy, call_id: null, call_kind: null } : null
+  } else {
+    row = rowWithCallCols
+  }
   if (!row) return NextResponse.json({ ok: true, note: 'row not found' })
 
   const ownerColumn = row.portal_user_id ? 'portal_user_id' : 'admin_user_id'
@@ -91,7 +108,7 @@ export async function POST(req: NextRequest) {
             }
           : {
               token: t.token,
-              notification: { title: row.title, body: row.body ?? '' },
+              notification: { title: row.title ?? '', body: row.body ?? '' },
               data: { link: row.link ?? '/' },
               android: { priority: 'high' },
             }
