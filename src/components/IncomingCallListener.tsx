@@ -54,15 +54,21 @@ export function IncomingCallListener() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return
     const sub = App.addListener('appUrlOpen', ({ url }) => {
+      console.log('[callDebug] appUrlOpen received:', url) // TEMP diagnostic
       let parsed: URL
       try {
         parsed = new URL(url)
       } catch {
+        console.log('[callDebug] appUrlOpen: URL parse failed') // TEMP diagnostic
         return
       }
-      if (parsed.protocol !== 'gupshup:' || parsed.hostname !== 'call') return
+      if (parsed.protocol !== 'gupshup:' || parsed.hostname !== 'call') {
+        console.log('[callDebug] appUrlOpen: protocol/host mismatch', parsed.protocol, parsed.hostname) // TEMP diagnostic
+        return
+      }
       const callId = parsed.pathname.replace(/^\//, '')
       const action = parsed.searchParams.get('action')
+      console.log('[callDebug] appUrlOpen parsed:', { callId, action }) // TEMP diagnostic
       if (!callId || !action) return
       setIncoming(null)
       if (action === 'accept') router.push(`/calls/${callId}?autoaccept=1`)

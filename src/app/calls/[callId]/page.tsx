@@ -93,7 +93,9 @@ export default function CallPage() {
   useEffect(() => {
     if (userLoading || !myId) return
     (async () => {
+      console.log('[callDebug] call page mounted, fetching callId:', callId) // TEMP diagnostic
       const { data } = await supabase.from('calls').select('*').eq('id', callId).maybeSingle()
+      console.log('[callDebug] call row fetched:', data) // TEMP diagnostic
       if (!data) { toast.error(t('call.notFound')); router.replace('/'); return }
       const row = data as CallRow
       setCall(row)
@@ -227,12 +229,15 @@ export default function CallPage() {
   // overlay in play when the app cold-boots from a killed state, so this
   // page has to be able to resolve the call by itself.
   useEffect(() => {
+    console.log('[callDebug] autoaccept effect check:', { hasCall: !!call, isCaller, status: call?.status, autoActed: autoActedRef.current, autoaccept: searchParams.get('autoaccept'), autodecline: searchParams.get('autodecline') }) // TEMP diagnostic
     if (!call || isCaller || call.status !== 'ringing' || autoActedRef.current) return
     const autoAccept = searchParams.get('autoaccept') === '1'
     const autoDecline = searchParams.get('autodecline') === '1'
     if (!autoAccept && !autoDecline) return
     autoActedRef.current = true
+    console.log('[callDebug] calling RPC:', autoAccept ? 'accept_call' : 'decline_call') // TEMP diagnostic
     supabase.rpc(autoAccept ? 'accept_call' : 'decline_call', { p_call_id: call.id }).then(({ error }) => {
+      console.log('[callDebug] RPC result, error:', error) // TEMP diagnostic
       if (error) toast.error(friendlyError(error))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
