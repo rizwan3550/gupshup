@@ -1,8 +1,8 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
-import { Mic, MicOff, Video, VideoOff, PhoneOff, SwitchCamera, Volume2, Volume1 } from 'lucide-react'
+import { Mic, MicOff, Video, VideoOff, Phone, PhoneOff, SwitchCamera, Volume2, Volume1 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { usePeerCall } from '@/lib/webrtc'
@@ -69,6 +69,7 @@ function statusLabel(call: CallRow | null, isCaller: boolean, connectionState: s
 export default function CallPage() {
   const supabase = createClient()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { t } = useLanguage()
   const { callId } = useParams<{ callId: string }>()
   const { loading: userLoading, portalUserId, committeeAdminId } = useMyIdentity()
@@ -84,6 +85,7 @@ export default function CallPage() {
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
   const acceptedAtRef = useRef<number | null>(null)
   const endedRef = useRef(false)
+  const autoActedRef = useRef(false)
 
   const isCaller = !!call && ((!!call.caller_portal_user_id && call.caller_portal_user_id === portalUserId) || (!!call.caller_admin_user_id && call.caller_admin_user_id === committeeAdminId))
   const peer = usePeerCall(call ? callId : '', myId ?? '', isCaller, call?.kind ?? 'voice')
@@ -219,12 +221,41 @@ export default function CallPage() {
     if (call) await supabase.rpc('end_call', { p_call_id: call.id })
   }
 
+  // Tapping Accept/Decline on the native incoming-call notification
+  // (IncomingCallService, Android) lands directly here with
+  // ?autoaccept=1/?autodecline=1 -- there's no IncomingCallListener
+  // overlay in play when the app cold-boots from a killed state, so this
+  // page has to be able to resolve the call by itself.
+  useEffect(() => {
+    if (!call || isCaller || call.status !== 'ringing' || autoActedRef.current) return
+    const autoAccept = searchParams.get('autoaccept') === '1'
+    const autoDecline = searchParams.get('autodecline') === '1'
+    if (!autoAccept && !autoDecline) return
+    autoActedRef.current = true
+    supabase.rpc(autoAccept ? 'accept_call' : 'decline_call', { p_call_id: call.id }).then(({ error }) => {
+      if (error) toast.error(friendlyError(error))
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call, isCaller])
+
+  const acceptIncoming = async () => {
+    if (!call) return
+    const { error } = await supabase.rpc('accept_call', { p_call_id: call.id })
+    if (error) toast.error(friendlyError(error))
+  }
+  const declineIncoming = async () => {
+    if (!call) return
+    const { error } = await supabase.rpc('decline_call', { p_call_id: call.id })
+    if (error) toast.error(friendlyError(error))
+  }
+
   if (loading || userLoading || !call) {
     return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
   }
 
   const label = peer.mediaError ?? statusLabel(call, isCaller, peer.connectionState, t)
   const isVideoCall = call.kind === 'video'
+  const awaitingResponse = !isCaller && call.status === 'ringing'
 
   return (
     <div className="min-h-screen bg-gs-bg flex flex-col" onClick={retryRemoteAudio}>
@@ -264,43 +295,54 @@ export default function CallPage() {
         )}
       </div>
 
-      <div className="flex items-center justify-center gap-6 pb-12 pt-4">
-        <button
-          onClick={peer.toggleMic}
-          className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.micMuted ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
-          aria-label={peer.micMuted ? t('chat.unmute') : t('chat.mute')}
-        >
-          {peer.micMuted ? <MicOff size={24} /> : <Mic size={24} />}
-        </button>
-        {isVideoCall && (
-          <button
-            onClick={peer.toggleCamera}
-            className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.cameraOff ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
-            aria-label={peer.cameraOff ? t('call.cameraOnAria') : t('call.cameraOffAria')}
-          >
-            {peer.cameraOff ? <VideoOff size={24} /> : <Video size={24} />}
+      {awaitingResponse ? (
+        <div className="flex items-center justify-center gap-16 pb-12 pt-4">
+          <button onClick={declineIncoming} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label={t('call.decline')}>
+            <PhoneOff size={28} />
           </button>
-        )}
-        {isVideoCall && peer.canSwitchCamera && !peer.cameraOff && (
-          <button
-            onClick={(e) => { e.stopPropagation(); peer.switchCamera() }}
-            className="w-14 h-14 rounded-full flex items-center justify-center text-white bg-gs-surface-2/60"
-            aria-label={t('call.switchCameraAria')}
-          >
-            <SwitchCamera size={24} />
+          <button onClick={acceptIncoming} className="w-16 h-16 rounded-full bg-green-600 flex items-center justify-center text-white" aria-label={t('call.accept')}>
+            {isVideoCall ? <Video size={28} /> : <Phone size={28} />}
           </button>
-        )}
-        <button
-          onClick={(e) => { e.stopPropagation(); peer.toggleSpeaker() }}
-          className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.speakerOn ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
-          aria-label={peer.speakerOn ? t('call.speakerOffAria') : t('call.speakerOnAria')}
-        >
-          {peer.speakerOn ? <Volume2 size={24} /> : <Volume1 size={24} />}
-        </button>
-        <button onClick={handleEndCall} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label={t('call.endCallAria')}>
-          <PhoneOff size={28} />
-        </button>
-      </div>
+        </div>
+      ) : (
+        <div className="flex items-center justify-center gap-6 pb-12 pt-4">
+          <button
+            onClick={peer.toggleMic}
+            className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.micMuted ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
+            aria-label={peer.micMuted ? t('chat.unmute') : t('chat.mute')}
+          >
+            {peer.micMuted ? <MicOff size={24} /> : <Mic size={24} />}
+          </button>
+          {isVideoCall && (
+            <button
+              onClick={peer.toggleCamera}
+              className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.cameraOff ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
+              aria-label={peer.cameraOff ? t('call.cameraOnAria') : t('call.cameraOffAria')}
+            >
+              {peer.cameraOff ? <VideoOff size={24} /> : <Video size={24} />}
+            </button>
+          )}
+          {isVideoCall && peer.canSwitchCamera && !peer.cameraOff && (
+            <button
+              onClick={(e) => { e.stopPropagation(); peer.switchCamera() }}
+              className="w-14 h-14 rounded-full flex items-center justify-center text-white bg-gs-surface-2/60"
+              aria-label={t('call.switchCameraAria')}
+            >
+              <SwitchCamera size={24} />
+            </button>
+          )}
+          <button
+            onClick={(e) => { e.stopPropagation(); peer.toggleSpeaker() }}
+            className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.speakerOn ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
+            aria-label={peer.speakerOn ? t('call.speakerOffAria') : t('call.speakerOnAria')}
+          >
+            {peer.speakerOn ? <Volume2 size={24} /> : <Volume1 size={24} />}
+          </button>
+          <button onClick={handleEndCall} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label={t('call.endCallAria')}>
+            <PhoneOff size={28} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

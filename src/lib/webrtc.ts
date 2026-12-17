@@ -3,11 +3,31 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 
-// Phase 1: public STUN only, no TURN. Works same-network / favorable-NAT;
-// calls across many real carrier NATs will fail to connect without a TURN
-// relay -- that's a known limitation of this pass, not a bug, and adding a
-// TURN provider is a separate cost/ops decision for later.
-const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+const STATIC_ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+
+// Metered's "credential" API key is scoped per-credential and explicitly
+// documented as safe to use from front-end code (unlike their account-wide
+// "secret" key, which must stay server-side) -- see
+// https://www.metered.ca/docs/turn-rest-api/get-credential/. Free tier is
+// 20GB/month of relayed TURN traffic. Without these two env vars set,
+// calling falls back to STUN-only (same-network / favorable-NAT calls keep
+// working; many real carrier NATs won't connect without a TURN relay).
+async function fetchIceServers(): Promise<RTCIceServer[]> {
+  const domain = process.env.NEXT_PUBLIC_METERED_TURN_DOMAIN
+  const apiKey = process.env.NEXT_PUBLIC_METERED_TURN_API_KEY
+  if (!domain || !apiKey) return STATIC_ICE_SERVERS
+  try {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 4000)
+    const res = await fetch(`https://${domain}/api/v1/turn/credentials?apiKey=${apiKey}`, { signal: controller.signal })
+    clearTimeout(timeout)
+    if (!res.ok) return STATIC_ICE_SERVERS
+    const servers = (await res.json()) as RTCIceServer[]
+    return Array.isArray(servers) && servers.length ? [...STATIC_ICE_SERVERS, ...servers] : STATIC_ICE_SERVERS
+  } catch {
+    return STATIC_ICE_SERVERS
+  }
+}
 
 export type CallConnectionState = 'connecting' | 'connected' | 'failed' | 'ended'
 
@@ -102,7 +122,9 @@ export function usePeerCall(callId: string, myId: string, isCaller: boolean, kin
         }).catch(() => {})
       }
 
-      pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
+      const iceServers = await fetchIceServers()
+      if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return }
+      pc = new RTCPeerConnection({ iceServers })
       pcRef.current = pc
       stream.getTracks().forEach((t) => pc!.addTrack(t, stream!))
 

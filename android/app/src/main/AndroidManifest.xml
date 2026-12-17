@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- supportsRtl=false is deliberate: GupShup's UI isn't designed to
          mirror. With it true, a phone whose SYSTEM language is set to an
@@ -32,6 +33,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Incoming-call notification actions (IncomingCallService)
+                 launch this via a plain custom-scheme intent, no App
+                 Links/domain verification needed, since nothing else on
+                 the device claims the gupshup:// scheme. Capacitor's own
+                 @capacitor/app plugin already turns any ACTION_VIEW intent
+                 that reaches this activity into an appUrlOpen JS event
+                 (buffered until a listener attaches), so no extra native
+                 plumbing is needed to get the callId/action to the
+                 webview. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gupshup" android:host="call" />
+            </intent-filter>
+
         </activity>
 
         <provider
@@ -43,6 +60,35 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- @capacitor/push-notifications registers its own MessagingService
+             for the same MESSAGING_EVENT intent-filter; an app can only
+             have ONE service receiving FCM messages, so it's removed here
+             in favor of GupshupFirebaseMessagingService, which handles
+             incoming-call data messages itself and forwards every other
+             message to PushNotificationsPlugin exactly like the removed
+             service did, so normal chat-notification behavior is
+             unchanged. -->
+        <service
+            android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
+            tools:node="remove" />
+
+        <service
+            android:name=".GupshupFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".IncomingCallService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall" />
+
+        <receiver
+            android:name=".CallNotificationDismissReceiver"
+            android:exported="false" />
     </application>
 
     <!-- Permissions -->
@@ -91,4 +137,18 @@
     <!-- Push notifications, required at runtime on API 33+; the plugin's
          own registration flow requests it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Incoming-call notification (IncomingCallService): WAKE_LOCK keeps
+         the CPU running long enough to post the notification and start
+         ringing when the data message wakes the app from Doze;
+         USE_FULL_SCREEN_INTENT lets the notification take over the lock
+         screen like a real incoming call (Android 14+ can still revoke
+         this per-app in Settings; the notification still posts as a
+         heads-up with working Accept/Decline buttons either way, just
+         without taking over the whole screen); FOREGROUND_SERVICE_PHONE_CALL
+         is the targetSdk-34+-required permission for a foregroundServiceType
+         of "phoneCall". -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
 </manifest>

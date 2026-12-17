@@ -1,6 +1,8 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Capacitor } from '@capacitor/core'
+import { App } from '@capacitor/app'
 import { Phone, PhoneOff, Video } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
@@ -31,10 +33,16 @@ function playRingBeep(ctx: AudioContext) {
   osc.stop(ctx.currentTime + 0.35)
 }
 
-// Mounted once in layout.tsx, alongside PushSetup -- the only way someone
-// not already inside a specific DM thread finds out they're being called.
-// Realtime-only: this is Phase 1 "ring while the app is alive" calling,
-// not ring-while-backgrounded/killed (that needs native work -- deferred).
+// Mounted once in layout.tsx, alongside PushSetup. Two independent ways to
+// learn about an incoming call:
+// - Realtime (below): the app is already alive, catches the INSERT on
+//   `calls` directly -- this is what draws the full-screen overlay.
+// - Native (this file's App.addListener('appUrlOpen', ...) effect): the
+//   app was backgrounded/killed, Android's IncomingCallService posted its
+//   own system notification already, and the user tapped Accept/Decline
+//   on IT -- by the time the app is alive enough to run this effect, the
+//   ringing was already handled natively, so this just forwards the
+//   result to /calls/[callId] instead of drawing a second ring overlay.
 export function IncomingCallListener() {
   const router = useRouter()
   const supabase = createClient()
@@ -42,6 +50,28 @@ export function IncomingCallListener() {
   const { loading, portalUserId, committeeAdminId } = useMyIdentity()
   const [incoming, setIncoming] = useState<IncomingCall | null>(null)
   const myId = portalUserId ?? committeeAdminId
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return
+    const sub = App.addListener('appUrlOpen', ({ url }) => {
+      let parsed: URL
+      try {
+        parsed = new URL(url)
+      } catch {
+        return
+      }
+      if (parsed.protocol !== 'gupshup:' || parsed.hostname !== 'call') return
+      const callId = parsed.pathname.replace(/^\//, '')
+      const action = parsed.searchParams.get('action')
+      if (!callId || !action) return
+      setIncoming(null)
+      if (action === 'accept') router.push(`/calls/${callId}?autoaccept=1`)
+      else if (action === 'decline') router.push(`/calls/${callId}?autodecline=1`)
+      else router.push(`/calls/${callId}`)
+    })
+    return () => { sub.then((h) => h.remove()) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (loading || !myId) return

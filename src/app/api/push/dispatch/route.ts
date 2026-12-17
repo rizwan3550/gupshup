@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
   }
   const { data: row, error: rowError } = await supabase
     .from('gupshup_notifications')
-    .select('id, title, body, link, portal_user_id, admin_user_id')
+    .select('id, title, body, link, portal_user_id, admin_user_id, event_type, call_id, call_kind')
     .eq('id', id)
     .maybeSingle()
   if (rowError) return NextResponse.json({ error: rowError.message }, { status: 500 })
@@ -64,14 +64,38 @@ export async function POST(req: NextRequest) {
   const { data: tokens } = await supabase.from('gupshup_fcm_tokens').select('id, token').eq(ownerColumn, recipientId)
   if (!tokens?.length) return NextResponse.json({ ok: true, note: 'no subscriptions' })
 
+  // Incoming calls need a *data-only* message (no `notification` key) so
+  // Android always hands it to GupshupFirebaseMessagingService.onMessageReceived()
+  // -- a mixed notification+data message only reaches app code once the
+  // user taps the system tray entry, which defeats "ring while
+  // backgrounded/killed". A short TTL means a call that already ended
+  // before a flaky connection delivers the push just drops silently
+  // instead of ringing a stale call.
+  const isCall = row.event_type === 'call' && row.call_id
+  const callerName = isCall ? (row.title ?? 'Someone').replace(/ is calling you$/, '') : null
+
   const results = await Promise.allSettled(
     tokens.map((t) =>
-      messaging.send({
-        token: t.token,
-        notification: { title: row.title, body: row.body ?? '' },
-        data: { link: row.link ?? '/' },
-        android: { priority: 'high' },
-      }).catch(async (err) => {
+      messaging.send(
+        isCall
+          ? {
+              token: t.token,
+              data: {
+                type: 'incoming_call',
+                callId: row.call_id!,
+                callKind: row.call_kind ?? 'voice',
+                callerName: callerName ?? 'Someone',
+                link: row.link ?? `/calls/${row.call_id}`,
+              },
+              android: { priority: 'high', ttl: 25000 },
+            }
+          : {
+              token: t.token,
+              notification: { title: row.title, body: row.body ?? '' },
+              data: { link: row.link ?? '/' },
+              android: { priority: 'high' },
+            }
+      ).catch(async (err) => {
         // The app was uninstalled or the token rotated -- this one is dead.
         if (err?.code === 'messaging/registration-token-not-registered' || err?.code === 'messaging/invalid-registration-token') {
           await supabase.from('gupshup_fcm_tokens').delete().eq('id', t.id)
