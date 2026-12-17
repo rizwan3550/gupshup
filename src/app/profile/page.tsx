@@ -1,19 +1,22 @@
 'use client'
 import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Camera } from 'lucide-react'
+import { Camera } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { Avatar } from '@/components/Avatar'
 import { friendlyError } from '@/lib/errors'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { BackIcon } from '@/components/BackIcon'
 
 const MAX_SIZE = 5 * 1024 * 1024
 const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 
 export default function ProfilePage() {
   const supabase = createClient()
+  const { t } = useLanguage()
   const { loading, loggedIn, myName, myAvatarUrl } = useMyIdentity()
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -27,8 +30,8 @@ export default function ProfilePage() {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (!ACCEPTED.includes(file.type)) { toast.error('Please choose a JPG, PNG, WEBP or GIF image'); return }
-    if (file.size > MAX_SIZE) { toast.error('Image must be under 5MB'); return }
+    if (!ACCEPTED.includes(file.type)) { toast.error(t('profile.invalidType')); return }
+    if (file.size > MAX_SIZE) { toast.error(t('profile.tooLarge')); return }
 
     setUploading(true)
     try {
@@ -39,7 +42,7 @@ export default function ProfilePage() {
       const { error } = await supabase.rpc('set_my_avatar_url', { p_avatar_url: urlData.publicUrl })
       if (error) throw error
       setAvatarUrl(urlData.publicUrl)
-      toast.success('Profile photo updated')
+      toast.success(t('profile.updated'))
     } catch (err) {
       toast.error(friendlyError(err))
     } finally {
@@ -48,13 +51,13 @@ export default function ProfilePage() {
   }
 
   if (loading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to use GupShup.</div>
+  if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">{t('common.needAccount')}</div>
 
   return (
     <div className="min-h-screen max-w-md mx-auto px-5 py-4">
       <div className="flex items-center gap-3 mb-8">
-        <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
-        <h1 className="font-bold text-gs-text">My Profile</h1>
+        <Link href="/" className="text-gs-text-muted hover:text-gs-text"><BackIcon /></Link>
+        <h1 className="font-bold text-gs-text">{t('profile.title')}</h1>
       </div>
 
       <div className="flex flex-col items-center gap-4">
@@ -65,9 +68,9 @@ export default function ProfilePage() {
           </span>
         </button>
         <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={onChosen} />
-        <p className="font-semibold text-gs-text text-[16px]">{myName ?? 'You'}</p>
+        <p className="font-semibold text-gs-text text-[16px]">{myName ?? t('profile.you')}</p>
         <p className="text-[13px] text-gs-text-muted font-sans text-center max-w-xs">
-          {uploading ? 'Uploading…' : 'Tap your photo to change it — it shows up next to your name everywhere in GupShup.'}
+          {uploading ? t('profile.uploading') : t('profile.tapToChange')}
         </p>
       </div>
     </div>

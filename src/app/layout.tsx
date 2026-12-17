@@ -4,6 +4,7 @@ import { PushSetup } from "@/components/PushSetup";
 import { StatusBarSetup } from "@/components/StatusBarSetup";
 import { IncomingCallListener } from "@/components/IncomingCallListener";
 import { E2eeSetup } from "@/components/E2eeSetup";
+import { LanguageProvider } from "@/lib/i18n/LanguageContext";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -26,12 +27,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body className="antialiased min-h-screen">
-        {children}
-        <PushSetup />
-        <StatusBarSetup />
-        <IncomingCallListener />
-        <E2eeSetup />
-        <Toaster position="top-center" richColors theme="dark" />
+        <LanguageProvider>
+          {children}
+          <PushSetup />
+          <StatusBarSetup />
+          <IncomingCallListener />
+          <E2eeSetup />
+          <Toaster position="top-center" richColors theme="dark" />
+        </LanguageProvider>
       </body>
     </html>
   );

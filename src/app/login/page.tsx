@@ -2,12 +2,14 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { LogIn } from 'lucide-react'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 const LOGIN_URL = 'https://www.dhabpari.com/api/portal/login'
 const PORTAL_URL = 'https://www.dhabpari.com/portal/login'
 
 export default function LoginPage() {
   const router = useRouter()
+  const { t } = useLanguage()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -32,13 +34,13 @@ export default function LoginPage() {
       })
       const data = await res.json()
       if (!res.ok) {
-        setError(data.error ?? 'Login failed.')
+        setError(data.error ?? t('login.genericFailed'))
         return
       }
       router.replace('/')
       router.refresh()
     } catch {
-      setError('Could not reach the server. Check your connection and try again.')
+      setError(t('login.networkError'))
     } finally {
       setLoading(false)
     }
@@ -47,15 +49,15 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-6 gap-6">
       <div className="text-center">
-        <h1 className="text-2xl font-bold text-gs-text mb-1">GupShup</h1>
-        <p className="text-gs-text-muted text-[14px]">Log in with your portal account</p>
+        <h1 className="text-2xl font-bold text-gs-text mb-1">{t('home.title')}</h1>
+        <p className="text-gs-text-muted text-[14px]">{t('login.subtitle')}</p>
       </div>
 
       <form onSubmit={submit} className="w-full max-w-xs flex flex-col gap-3">
         <input
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder="Username"
+          placeholder={t('login.username')}
           autoCapitalize="none"
           autoCorrect="off"
           className="bg-gs-surface-2 text-gs-text border border-gs-border rounded-xl px-4 py-2.5 text-[14px] outline-none focus:border-gs-primary"
@@ -64,7 +66,7 @@ export default function LoginPage() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           type="password"
-          placeholder="Password"
+          placeholder={t('login.password')}
           className="bg-gs-surface-2 text-gs-text border border-gs-border rounded-xl px-4 py-2.5 text-[14px] outline-none focus:border-gs-primary"
         />
         {error && <p className="text-red-600 text-[12.5px]">{error}</p>}
@@ -73,12 +75,12 @@ export default function LoginPage() {
           disabled={loading || !username.trim() || !password}
           className="flex items-center justify-center gap-2 bg-gs-primary text-white rounded-xl px-5 py-2.5 font-semibold disabled:opacity-50 cursor-pointer"
         >
-          <LogIn size={16} /> {loading ? 'Logging in…' : 'Log in'}
+          <LogIn size={16} /> {loading ? t('login.loggingIn') : t('common.logIn')}
         </button>
       </form>
 
       <a href={PORTAL_URL} target="_blank" rel="noreferrer" className="text-[12.5px] text-gs-text-muted underline">
-        Forgot password or need an account? Open the portal
+        {t('login.forgotLink')}
       </a>
     </div>
   )

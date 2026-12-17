@@ -2,17 +2,20 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, ArrowLeft, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin, PlusCircle } from 'lucide-react'
+import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin, PlusCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
 import { Avatar } from '@/components/Avatar'
+import { BackIcon } from '@/components/BackIcon'
 import { ForwardModal, ForwardableMessage } from '@/components/ForwardModal'
 import {
   getIdentityKeyPair, prepareEncryptedSend, decryptMessageBody, decryptAttachmentBlob,
   reencryptBodyWithExistingKey, UNDECRYPTABLE_PLACEHOLDER,
 } from '@/lib/e2ee'
 import { shouldAutoDownload, type MediaCategory } from '@/lib/storagePrefs'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
+import type { TranslationKey } from '@/lib/i18n/translations'
 
 interface Reaction { emoji: string; count: number; reacted_by_me: boolean }
 interface MentionTag { id: string; name: string; avatar_url: string | null }
@@ -142,9 +145,9 @@ function parseLocation(body: string): { lat: number; lng: number } | null {
   } catch { /* not a location body */ }
   return null
 }
-function formatCallOutcome(outcome: string, durationSeconds: number) {
-  if (outcome === 'declined') return 'Declined'
-  if (outcome === 'missed') return 'No answer'
+function formatCallOutcome(outcome: string, durationSeconds: number, t: (key: TranslationKey) => string) {
+  if (outcome === 'declined') return t('chat.callDeclined')
+  if (outcome === 'missed') return t('chat.callNoAnswer')
   const mins = Math.floor(durationSeconds / 60)
   const secs = durationSeconds % 60
   return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`
@@ -342,6 +345,7 @@ function useAttachmentUrl(
 function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl, decrypt }: {
   path: string; kind: 'image' | 'voice'; duration: number | null; onLoaded?: () => void; localPreviewUrl?: string; decrypt: AttachmentDecryptInfo
 }) {
+  const { t } = useLanguage()
   const { url, error: loadError, retry, gated, reveal } = useAttachmentUrl(path, decrypt, kind === 'image' ? 'photos' : 'voice')
   const [playbackError, setPlaybackError] = useState<string | null>(null)
   const error = loadError ?? playbackError
@@ -367,15 +371,15 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl, decry
     return (
       <button onClick={reveal} className="w-40 h-28 flex flex-col items-center justify-center gap-1.5 bg-gs-surface-2 rounded-lg cursor-pointer">
         <Download size={20} className="text-gs-text-muted" />
-        <span className="text-[11.5px] font-sans text-gs-text-muted">Tap to download</span>
+        <span className="text-[11.5px] font-sans text-gs-text-muted">{t('chat.tapToDownload')}</span>
       </button>
     )
   }
   if (error) {
     return (
       <div className="w-40 flex flex-col items-center gap-1.5 bg-gs-surface-2 rounded-lg p-3">
-        <p className="text-[11.5px] text-gs-text-muted font-sans text-center">{error === UNDECRYPTABLE_PLACEHOLDER ? error : "Couldn't load"}</p>
-        {error !== UNDECRYPTABLE_PLACEHOLDER && <button onClick={() => { setPlaybackError(null); retry() }} className="text-[11.5px] font-sans font-semibold text-gs-primary cursor-pointer">Retry</button>}
+        <p className="text-[11.5px] text-gs-text-muted font-sans text-center">{error === UNDECRYPTABLE_PLACEHOLDER ? error : t('chat.couldntLoad')}</p>
+        {error !== UNDECRYPTABLE_PLACEHOLDER && <button onClick={() => { setPlaybackError(null); retry() }} className="text-[11.5px] font-sans font-semibold text-gs-primary cursor-pointer">{t('chat.retry')}</button>}
       </div>
     )
   }
@@ -398,7 +402,7 @@ function AttachmentView({ path, kind, duration, onLoaded, localPreviewUrl, decry
                 <img src={url} alt="" className="max-w-full max-h-full object-contain" />
               </TransformComponent>
             </TransformWrapper>
-            <button onClick={() => setFullscreen(false)} className="absolute top-4 right-4 text-white/90 hover:text-white cursor-pointer z-10" title="Close"><X size={28} /></button>
+            <button onClick={() => setFullscreen(false)} className="absolute top-4 end-4 text-white/90 hover:text-white cursor-pointer z-10" title="Close"><X size={28} /></button>
           </div>
         )}
       </>
@@ -455,7 +459,7 @@ function MediaThumb({ path, kind, duration, decrypt }: { path: string; kind: 'im
         <div className="fixed inset-0 bg-black/90 z-[210] flex items-center justify-center" onClick={() => setFullscreen(false)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={url} alt="" className="max-w-full max-h-full object-contain" />
-          <button onClick={() => setFullscreen(false)} className="absolute top-4 right-4 text-white/90 hover:text-white cursor-pointer z-10" title="Close"><X size={28} /></button>
+          <button onClick={() => setFullscreen(false)} className="absolute top-4 end-4 text-white/90 hover:text-white cursor-pointer z-10" title="Close"><X size={28} /></button>
         </div>
       )}
     </>
@@ -474,6 +478,7 @@ function ReplyThumb({ path, decrypt }: { path: string; decrypt: AttachmentDecryp
 function FileBubble({ path, fileName, fileSizeBytes, mine, time, decrypt }: {
   path: string; fileName: string | null; fileSizeBytes: number | null; mine: boolean; time: string; decrypt: AttachmentDecryptInfo
 }) {
+  const { t } = useLanguage()
   const { url, gated, reveal } = useAttachmentUrl(path, decrypt, 'documents')
 
   return (
@@ -488,8 +493,8 @@ function FileBubble({ path, fileName, fileSizeBytes, mine, time, decrypt }: {
         {gated ? <Download size={18} /> : <FileText size={20} />}
       </span>
       <span className="flex-1 min-w-0">
-        <span className="block truncate text-[14.5px] font-medium">{fileName ?? 'Document'}</span>
-        <span className={`block text-[11px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{gated ? 'Tap to download' : formatFileSize(fileSizeBytes)}</span>
+        <span className="block truncate text-[14.5px] font-medium">{fileName ?? t('chat.document')}</span>
+        <span className={`block text-[11px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{gated ? t('chat.tapToDownload') : formatFileSize(fileSizeBytes)}</span>
       </span>
       {time && <span className={`shrink-0 text-[10px] select-none self-end ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{time}</span>}
     </a>
@@ -516,6 +521,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   groupId, groupKind, myId, canModerate, canPost = true, noPostMessage, hideOverflowTrigger, showSenderHeader = true, onMutedChange, accentBg, placeholder, emptyText,
 }, ref) {
   const supabase = createClient()
+  const { t } = useLanguage()
   const [messages, setMessages] = useState<Message[]>([])
   // Lets the realtime UPDATE handler (an edit) read the current message's
   // already-unwrapped key material synchronously, without needing
@@ -653,21 +659,21 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     const { error } = await supabase.rpc('mute_chat_thread', { p_group_id: groupId, p_duration: duration })
     if (error) { toast.error(friendlyError(error)); return }
     setThreadMuted(true)
-    toast.success('Notifications muted for this chat')
+    toast.success(t('chat.notifMutedToast'))
   }
   const unmuteThread = async () => {
     const { error } = await supabase.rpc('unmute_chat_thread', { p_group_id: groupId })
     if (error) { toast.error(friendlyError(error)); return }
     setThreadMuted(false)
-    toast.success('Notifications unmuted')
+    toast.success(t('chat.notifUnmutedToast'))
   }
 
   const clearChat = async () => {
-    if (!window.confirm('Clear this chat? Messages will be removed from your view only -- the other person still has them.')) return
+    if (!window.confirm(t('chat.clearChatConfirm'))) return
     const { error } = await supabase.rpc('clear_chat_thread', { p_group_id: groupId })
     if (error) { toast.error(friendlyError(error)); return }
     await loadMessages()
-    toast.success('Chat cleared')
+    toast.success(t('chat.chatClearedToast'))
   }
 
   const exportChat = async () => {
@@ -677,7 +683,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       if (m.is_deleted) return `[${when}] ${who}: [message deleted]`
       if (m.kind === 'call') {
         const call = parseCallLog(m.body)
-        return `[${when}] ${who}: ${call ? `${call.call_kind === 'video' ? 'Video' : 'Voice'} call -- ${formatCallOutcome(call.outcome, call.duration_seconds)}` : 'Call'}`
+        return `[${when}] ${who}: ${call ? `${call.call_kind === 'video' ? 'Video' : 'Voice'} call -- ${formatCallOutcome(call.outcome, call.duration_seconds, t)}` : 'Call'}`
       }
       if (m.kind === 'image') return `[${when}] ${who}: [photo]${m.body ? ' ' + m.body : ''}`
       if (m.kind === 'voice') return `[${when}] ${who}: [voice message]`
@@ -1102,7 +1108,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   const remove = async (messageId: string) => {
     const { error } = await supabase.rpc('delete_chat_message', { p_message_id: messageId })
     if (error) { toast.error(friendlyError(error)); return }
-    setMessages((cur) => cur.map((m) => m.id === messageId ? { ...m, body: '[message deleted]', is_deleted: true } : m))
+    setMessages((cur) => cur.map((m) => m.id === messageId ? { ...m, body: t('chat.messageDeleted'), is_deleted: true } : m))
   }
 
   // WhatsApp-style long-press selection: pressing a bubble for ~450ms
@@ -1271,21 +1277,21 @@ const ChatThread = forwardRef<ChatThreadHandle, {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery])
 
-  if (loading) return <div className="text-center py-16 text-gs-text-muted font-sans text-[14px]">Loading…</div>
+  if (loading) return <div className="text-center py-16 text-gs-text-muted font-sans text-[14px]">{t('common.loading')}</div>
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
       {selecting && (
         <div className="fixed inset-x-0 top-0 z-[60] bg-gs-surface-2 border-b border-gs-border pt-[env(safe-area-inset-top,0px)]">
           <div className="max-w-2xl mx-auto flex items-center gap-3 px-3 py-2.5">
-            <button onClick={exitSelecting} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><ArrowLeft size={20} /></button>
+            <button onClick={exitSelecting} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><BackIcon /></button>
             <span className="flex-1 font-sans font-bold text-gs-text">{selectedIds.size}</span>
-            {canReplySelected && <button onClick={replySelected} title="Reply" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><CornerUpLeft size={18} /></button>}
-            {canEditSelected && <button onClick={editSelected} title="Edit" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Pencil size={18} /></button>}
-            {canCopyAllSelected && <button onClick={copySelected} title="Copy" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Copy size={18} /></button>}
-            <button onClick={() => setShowForwardModal(true)} title="Forward" className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Forward size={18} /></button>
-            {canMuteSelected && <button onClick={muteSelected} title="Mute this person" className="text-gs-text hover:text-amber-500 cursor-pointer p-1.5"><ShieldOff size={18} /></button>}
-            {canDeleteAllSelected && <button onClick={deleteSelected} title="Delete" className="text-gs-text hover:text-red-500 cursor-pointer p-1.5"><Trash2 size={18} /></button>}
+            {canReplySelected && <button onClick={replySelected} title={t('chat.reply')} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><CornerUpLeft size={18} /></button>}
+            {canEditSelected && <button onClick={editSelected} title={t('chat.edit')} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Pencil size={18} /></button>}
+            {canCopyAllSelected && <button onClick={copySelected} title={t('chat.copy')} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Copy size={18} /></button>}
+            <button onClick={() => setShowForwardModal(true)} title={t('chat.forward')} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><Forward size={18} /></button>
+            {canMuteSelected && <button onClick={muteSelected} title={t('chat.muteThisPerson')} className="text-gs-text hover:text-amber-500 cursor-pointer p-1.5"><ShieldOff size={18} /></button>}
+            {canDeleteAllSelected && <button onClick={deleteSelected} title={t('chat.delete')} className="text-gs-text hover:text-red-500 cursor-pointer p-1.5"><Trash2 size={18} /></button>}
           </div>
         </div>
       )}
@@ -1318,7 +1324,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') goToMatch(e.shiftKey ? searchMatchIndex - 1 : searchMatchIndex + 1) }}
-            placeholder="Search in this chat…"
+            placeholder={t('chat.searchPlaceholder')}
             className="flex-1 bg-gs-surface-2 text-gs-text placeholder:text-gs-text-muted rounded-full px-3.5 py-1.5 text-[13.5px] outline-none"
           />
           {searchQuery.trim() && (
@@ -1337,35 +1343,35 @@ const ChatThread = forwardRef<ChatThreadHandle, {
             <MoreVertical size={18} />
           </button>
           {overflowOpen && (
-            <div className="absolute z-20 top-7 right-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-52 select-none">
-              <button onClick={() => { setSearchOpen(true); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
-                <SearchIcon size={15} className="text-gs-text-muted" /> Search
+            <div className="absolute z-20 top-7 end-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-52 select-none">
+              <button onClick={() => { setSearchOpen(true); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                <SearchIcon size={15} className="text-gs-text-muted" /> {t('chat.search')}
               </button>
-              <button onClick={() => { openMedia(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
-                <Images size={15} className="text-gs-text-muted" /> Media, links and docs
+              <button onClick={() => { openMedia(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                <Images size={15} className="text-gs-text-muted" /> {t('chat.mediaMenuItem')}
               </button>
               {canModerate && (
-                <button onClick={() => { openMuted(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
-                  <Users size={15} className="text-gs-text-muted" /> Muted members
+                <button onClick={() => { openMuted(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                  <Users size={15} className="text-gs-text-muted" /> {t('chat.mutedMembersMenuItem')}
                 </button>
               )}
-              <button onClick={() => { exportChat(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
-                <Download size={15} className="text-gs-text-muted" /> Export chat
+              <button onClick={() => { exportChat(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                <Download size={15} className="text-gs-text-muted" /> {t('chat.exportChat')}
               </button>
-              <button onClick={() => { clearChat(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-red-500 hover:bg-gs-surface-2 cursor-pointer">
-                <Trash2 size={15} /> Clear chat
+              <button onClick={() => { clearChat(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-red-500 hover:bg-gs-surface-2 cursor-pointer">
+                <Trash2 size={15} /> {t('chat.clearChat')}
               </button>
               <div className="h-px bg-gs-border my-1" />
               {threadMuted ? (
-                <button onClick={() => { unmuteThread(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
-                  <Bell size={15} className="text-gs-text-muted" /> Unmute notifications
+                <button onClick={() => { unmuteThread(); setOverflowOpen(false) }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                  <Bell size={15} className="text-gs-text-muted" /> {t('chat.unmuteNotifications')}
                 </button>
               ) : (
                 <>
-                  <p className="px-3 pt-1.5 pb-0.5 text-[11px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">Mute notifications</p>
-                  <button onClick={() => { muteThread('8h'); setOverflowOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">8 hours</button>
-                  <button onClick={() => { muteThread('1week'); setOverflowOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">1 week</button>
-                  <button onClick={() => { muteThread('always'); setOverflowOpen(false) }} className="w-full text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">Always</button>
+                  <p className="px-3 pt-1.5 pb-0.5 text-[11px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">{t('chat.muteNotifications')}</p>
+                  <button onClick={() => { muteThread('8h'); setOverflowOpen(false) }} className="w-full text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">{t('chat.duration8h')}</button>
+                  <button onClick={() => { muteThread('1week'); setOverflowOpen(false) }} className="w-full text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">{t('chat.duration1week')}</button>
+                  <button onClick={() => { muteThread('always'); setOverflowOpen(false) }} className="w-full text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">{t('chat.durationAlways')}</button>
                 </>
               )}
             </div>
@@ -1416,8 +1422,8 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                   )}
                   <span className="truncate">
                     <span className="font-semibold">{m.reply_to_sender_name ?? '—'}: </span>
-                    {m.reply_to_kind === 'image' ? 'Photo' : m.reply_to_kind === 'voice' ? 'Voice message'
-                      : m.reply_to_kind === 'file' ? 'Document' : m.reply_to_kind === 'location' ? 'Location'
+                    {m.reply_to_kind === 'image' ? t('chat.photo') : m.reply_to_kind === 'voice' ? t('chat.voiceMessage')
+                      : m.reply_to_kind === 'file' ? t('chat.document') : m.reply_to_kind === 'location' ? t('chat.location')
                       : m.reply_to_body}
                   </span>
                 </div>
@@ -1432,7 +1438,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                 <div className="flex flex-col">
                   {m.forwarded && !m.is_deleted && (
                     <span className="flex items-center gap-1 text-[11px] font-sans italic text-gs-text-muted mb-0.5">
-                      <Forward size={11} /> Forwarded
+                      <Forward size={11} /> {t('chat.forwarded')}
                     </span>
                   )}
                   {m.kind === 'call' && !m.is_deleted && parseCallLog(m.body) ? (() => {
@@ -1442,8 +1448,8 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                       <div className={`flex items-center gap-2 rounded-2xl font-sans px-4 py-3 shadow-sm ${mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'}`}>
                         {call.call_kind === 'video' ? <Video size={17} className={missed ? 'text-red-400' : ''} /> : <Phone size={17} className={missed ? 'text-red-400' : ''} />}
                         <div className="flex flex-col">
-                          <span className="text-[15px] font-medium">{call.call_kind === 'video' ? 'Video call' : 'Voice call'}</span>
-                          <span className={`text-[11.5px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{formatCallOutcome(call.outcome, call.duration_seconds)}</span>
+                          <span className="text-[15px] font-medium">{call.call_kind === 'video' ? t('chat.videoCall') : t('chat.voiceCall')}</span>
+                          <span className={`text-[11.5px] ${mine ? 'text-white/70' : 'text-gs-text-muted'}`}>{formatCallOutcome(call.outcome, call.duration_seconds, t)}</span>
                         </div>
                         <span className={`self-end text-[10px] select-none ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
                       </div>
@@ -1459,7 +1465,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                         className={`flex items-center gap-2 rounded-2xl font-sans px-4 py-3 shadow-sm ${mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'}`}
                       >
                         <MapPin size={17} />
-                        <span className="text-[15px] font-medium">Location</span>
+                        <span className="text-[15px] font-medium">{t('chat.location')}</span>
                         <span className={`text-[10px] select-none ml-2 ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
                       </a>
                     )
@@ -1504,9 +1510,9 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                       {r.emoji} {r.count}
                     </button>
                   ))}
-                  {m.edited && <span className="text-[11px] font-sans italic text-gs-text-muted">edited</span>}
+                  {m.edited && <span className="text-[11px] font-sans italic text-gs-text-muted">{t('chat.edited')}</span>}
                   {mine && (
-                    <span className="text-gs-text-muted ml-0.5" title={m.pending ? 'Sending…' : m.seen ? 'Seen' : 'Sent'}>
+                    <span className="text-gs-text-muted ms-0.5" title={m.pending ? t('chat.sending') : m.seen ? t('chat.seen') : t('chat.sent')}>
                       {m.pending ? <Clock size={12} /> : m.seen ? <CheckCheck size={13} className="text-sky-500" /> : <Check size={13} />}
                     </span>
                   )}
@@ -1521,7 +1527,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                   {QUICK_EMOJIS.map((e) => (
                     <button key={e} onClick={() => react(m.id, e)} className="text-[19px] leading-none hover:scale-125 transition-transform cursor-pointer">{e}</button>
                   ))}
-                  <button onClick={() => setFullEmojiOpen(true)} className="text-gs-text-muted hover:text-gs-text pl-1 cursor-pointer" title="More emoji"><PlusCircle size={19} /></button>
+                  <button onClick={() => setFullEmojiOpen(true)} className="text-gs-text-muted hover:text-gs-text ps-1 cursor-pointer" title="More emoji"><PlusCircle size={19} /></button>
                 </div>
               )}
             </div>
@@ -1535,7 +1541,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                 fixed for the sender name/time line above. */}
             <span className="flex items-center gap-1 text-[12.5px] font-sans text-gs-text-muted">
               {typingNames.length > 0 && <span>{typingNames.slice(0, 2).join(', ')}</span>}
-              <span>typing</span>
+              <span>{t('chat.typing')}</span>
             </span>
             <span className="flex gap-0.5">
               {[0, 1, 2].map((i) => (
@@ -1548,7 +1554,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       </div>
 
       {!canPost && (
-        <p className="text-center text-gs-text-muted font-sans text-[12.5px] py-2">{noPostMessage ?? 'Only admins can send messages in this group'}</p>
+        <p className="text-center text-gs-text-muted font-sans text-[12.5px] py-2">{noPostMessage ?? t('chat.onlyAdminsCanPost')}</p>
       )}
 
       {canPost && (
@@ -1557,7 +1563,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
             <div className="flex items-center justify-between gap-2 bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2 mb-2">
               <div className="min-w-0 flex items-center gap-1.5">
                 <Pencil size={13} className="text-gs-primary shrink-0" />
-                <p className="text-[12.5px] font-sans font-semibold text-gs-text">Editing message</p>
+                <p className="text-[12.5px] font-sans font-semibold text-gs-text">{t('chat.editingMessage')}</p>
               </div>
               <button onClick={() => { setEditingId(null); setBody('') }} className="shrink-0 text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={16} /></button>
             </div>
@@ -1572,13 +1578,13 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                   }} />
                 )}
                 <div className="min-w-0">
-                  <p className="text-[11px] font-sans font-semibold text-gs-text-muted">Replying to {replyingTo.sender_name ?? '—'}</p>
+                  <p className="text-[11px] font-sans font-semibold text-gs-text-muted">{t('chat.replyingTo', { name: replyingTo.sender_name ?? '—' })}</p>
                   <p className="text-[12.5px] font-sans text-gs-text truncate">
-                    {replyingTo.is_deleted ? '[message deleted]'
-                      : replyingTo.kind === 'image' ? 'Photo'
-                      : replyingTo.kind === 'voice' ? 'Voice message'
-                      : replyingTo.kind === 'file' ? (replyingTo.attachment_file_name ?? 'Document')
-                      : replyingTo.kind === 'location' ? 'Location'
+                    {replyingTo.is_deleted ? t('chat.messageDeleted')
+                      : replyingTo.kind === 'image' ? t('chat.photo')
+                      : replyingTo.kind === 'voice' ? t('chat.voiceMessage')
+                      : replyingTo.kind === 'file' ? (replyingTo.attachment_file_name ?? t('chat.document'))
+                      : replyingTo.kind === 'location' ? t('chat.location')
                       : replyingTo.body}
                   </p>
                 </div>
@@ -1588,9 +1594,9 @@ const ChatThread = forwardRef<ChatThreadHandle, {
           )}
           <div className="flex gap-2 items-center relative">
             {mentionQuery !== null && mentionResults.length > 0 && (
-              <div className="absolute bottom-[calc(100%+6px)] left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-56 max-h-48 overflow-y-auto z-20">
+              <div className="absolute bottom-[calc(100%+6px)] start-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-56 max-h-48 overflow-y-auto z-20">
                 {mentionResults.map((opt) => (
-                  <button key={opt.id} onClick={() => selectMention(opt)} className="w-full flex items-center gap-2 text-left px-3 py-1.5 font-sans text-[13px] text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                  <button key={opt.id} onClick={() => selectMention(opt)} className="w-full flex items-center gap-2 text-start px-3 py-1.5 font-sans text-[13px] text-gs-text hover:bg-gs-surface-2 cursor-pointer">
                     <Avatar url={opt.avatar_url} name={opt.name} size={20} />
                     {opt.name}
                   </button>
@@ -1601,17 +1607,17 @@ const ChatThread = forwardRef<ChatThreadHandle, {
             <input ref={documentInputRef} type="file" className="hidden" onChange={onDocumentChosen} />
             {!recording && (
               <div className="relative">
-                <button onClick={() => setAttachMenuOpen((o) => !o)} disabled={sending} className="text-gs-text-muted hover:text-gs-text p-2 cursor-pointer disabled:opacity-40" title="Attach"><Paperclip size={18} /></button>
+                <button onClick={() => setAttachMenuOpen((o) => !o)} disabled={sending} className="text-gs-text-muted hover:text-gs-text p-2 cursor-pointer disabled:opacity-40" title={t('chat.attachTitle')}><Paperclip size={18} /></button>
                 {attachMenuOpen && (
-                  <div className="absolute z-20 bottom-11 left-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-48 select-none">
-                    <button onClick={() => { setAttachMenuOpen(false); pickImage() }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
-                      <ImageIcon size={15} className="text-gs-text-muted" /> Photo
+                  <div className="absolute z-20 bottom-11 start-0 bg-gs-surface border border-gs-border rounded-xl shadow-lg py-1 w-48 select-none">
+                    <button onClick={() => { setAttachMenuOpen(false); pickImage() }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                      <ImageIcon size={15} className="text-gs-text-muted" /> {t('chat.photo')}
                     </button>
-                    <button onClick={() => { setAttachMenuOpen(false); pickDocument() }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
-                      <FileText size={15} className="text-gs-text-muted" /> Document
+                    <button onClick={() => { setAttachMenuOpen(false); pickDocument() }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                      <FileText size={15} className="text-gs-text-muted" /> {t('chat.document')}
                     </button>
-                    <button onClick={() => { setAttachMenuOpen(false); shareLocation() }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
-                      <MapPin size={15} className="text-gs-text-muted" /> Location
+                    <button onClick={() => { setAttachMenuOpen(false); shareLocation() }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                      <MapPin size={15} className="text-gs-text-muted" /> {t('chat.location')}
                     </button>
                   </div>
                 )}
@@ -1621,7 +1627,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
               <div className="flex-1 flex items-center gap-2 bg-gs-surface-2 rounded-full px-4 py-2.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
                 <span className="text-[14px] font-sans text-gs-text tabular-nums">{String(Math.floor(recordSeconds / 60)).padStart(2, '0')}:{String(recordSeconds % 60).padStart(2, '0')}</span>
-                <span className="text-[13px] font-sans text-gs-text-muted">Recording…</span>
+                <span className="text-[13px] font-sans text-gs-text-muted">{t('chat.recording')}</span>
               </div>
             ) : (
               <input
@@ -1634,13 +1640,13 @@ const ChatThread = forwardRef<ChatThreadHandle, {
               />
             )}
             {recording ? (
-              <button onClick={stopRecording} className="bg-red-600 text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center cursor-pointer" title="Stop recording"><Square size={16} /></button>
+              <button onClick={stopRecording} className="bg-red-600 text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center cursor-pointer" title={t('chat.stopRecordingTitle')}><Square size={16} /></button>
             ) : body.trim() ? (
               <button onClick={() => editingId ? submitEdit() : send()} disabled={sending} className={`${accentBg} text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center disabled:opacity-50 cursor-pointer`}>
                 <Send size={16} />
               </button>
             ) : (
-              <button onClick={startRecording} disabled={sending} className={`${accentBg} text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center disabled:opacity-40 cursor-pointer`} title="Record a voice message"><Mic size={18} /></button>
+              <button onClick={startRecording} disabled={sending} className={`${accentBg} text-white rounded-full w-11 h-11 shrink-0 flex items-center justify-center disabled:opacity-40 cursor-pointer`} title={t('chat.recordVoiceTitle')}><Mic size={18} /></button>
             )}
           </div>
         </>
@@ -1649,9 +1655,9 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       {showMuted && (
         <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4" onClick={() => setShowMuted(false)}>
           <div className="bg-gs-surface rounded-lg p-5 w-full max-w-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-3"><h3 className="font-sans text-[14px] font-bold text-gs-text">Muted members</h3><button onClick={() => setShowMuted(false)} className="cursor-pointer text-gs-text-muted hover:text-gs-text"><X size={18} /></button></div>
+            <div className="flex items-center justify-between mb-3"><h3 className="font-sans text-[14px] font-bold text-gs-text">{t('chat.mutedMembersTitle')}</h3><button onClick={() => setShowMuted(false)} className="cursor-pointer text-gs-text-muted hover:text-gs-text"><X size={18} /></button></div>
             {muted.length === 0 ? (
-              <p className="font-sans text-[13px] text-gs-text-muted">No one is muted in this chat.</p>
+              <p className="font-sans text-[13px] text-gs-text-muted">{t('chat.noOneMuted')}</p>
             ) : (
               <div className="space-y-2">
                 {muted.map((m) => (
@@ -1660,7 +1666,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                       <p className="font-sans text-[13px] font-semibold text-gs-text">{m.name ?? '—'}</p>
                       {m.reason && <p className="font-sans text-[11.5px] text-gs-text-muted">{m.reason}</p>}
                     </div>
-                    <button onClick={() => unmute(m)} className="text-[12px] font-sans font-semibold text-gs-primary hover:underline cursor-pointer">Unmute</button>
+                    <button onClick={() => unmute(m)} className="text-[12px] font-sans font-semibold text-gs-primary hover:underline cursor-pointer">{t('chat.unmute')}</button>
                   </div>
                 ))}
               </div>
@@ -1673,7 +1679,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
         <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4" onClick={() => setMediaOpen(false)}>
           <div className="bg-gs-surface rounded-lg p-5 w-full max-w-md max-h-[80vh] overflow-y-auto shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-sans text-[14px] font-bold text-gs-text">Media, links and docs</h3>
+              <h3 className="font-sans text-[14px] font-bold text-gs-text">{t('chat.mediaMenuItem')}</h3>
               <button onClick={() => setMediaOpen(false)} className="cursor-pointer text-gs-text-muted hover:text-gs-text"><X size={18} /></button>
             </div>
             {mediaLoading ? (
@@ -1681,7 +1687,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                 {Array.from({ length: 6 }).map((_, i) => <div key={i} className="w-full aspect-square bg-gs-surface-2 rounded-lg animate-pulse" />)}
               </div>
             ) : mediaItems.length === 0 ? (
-              <p className="font-sans text-[13px] text-gs-text-muted">Nothing shared in this chat yet.</p>
+              <p className="font-sans text-[13px] text-gs-text-muted">{t('chat.nothingShared')}</p>
             ) : (
               <div className="flex flex-col gap-4">
                 {mediaItems.some((m) => m.kind === 'image') && (
@@ -1700,7 +1706,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                 )}
                 {mediaItems.some((m) => m.kind === 'file') && (
                   <div className="flex flex-col gap-1">
-                    <p className="text-[11px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">Docs</p>
+                    <p className="text-[11px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">{t('chat.docsLabel')}</p>
                     {mediaItems.filter((m) => m.kind === 'file').map((m) => (
                       <div key={m.id} className="bg-gs-surface-2 rounded-lg px-3 py-2">
                         <FileBubble path={m.attachment_path} fileName={m.attachment_file_name} fileSizeBytes={m.attachment_file_size_bytes} mine={false} time="" decrypt={mediaItemDecrypt(m)} />
@@ -1717,7 +1723,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
         <div className="fixed inset-0 bg-black/50 z-[110] flex items-end sm:items-center justify-center" onClick={() => setFullEmojiOpen(false)}>
           <div className="bg-gs-surface rounded-t-2xl sm:rounded-2xl p-4 w-full sm:max-w-md max-h-[60vh] overflow-y-auto shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-sans text-[14px] font-bold text-gs-text">React</h3>
+              <h3 className="font-sans text-[14px] font-bold text-gs-text">{t('chat.reactTitle')}</h3>
               <button onClick={() => setFullEmojiOpen(false)} className="cursor-pointer text-gs-text-muted hover:text-gs-text"><X size={18} /></button>
             </div>
             <div className="grid grid-cols-7 gap-1.5">

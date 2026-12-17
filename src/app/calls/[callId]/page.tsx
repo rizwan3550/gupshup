@@ -10,6 +10,8 @@ import { Avatar } from '@/components/Avatar'
 import { LoadingDots } from '@/components/LoadingDots'
 import { friendlyError } from '@/lib/errors'
 import { setNativeSpeakerphone, resetNativeAudioRoute } from '@/lib/speakerPhone'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
+import type { TranslationKey } from '@/lib/i18n/translations'
 
 interface CallRow {
   id: string
@@ -49,17 +51,17 @@ function formatDuration(totalSeconds: number) {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-function statusLabel(call: CallRow | null, isCaller: boolean, connectionState: string) {
+function statusLabel(call: CallRow | null, isCaller: boolean, connectionState: string, t: (key: TranslationKey) => string) {
   if (!call) return ''
-  if (call.status === 'ringing') return isCaller ? 'Calling…' : 'Ringing…'
-  if (call.status === 'declined') return 'Call declined'
-  if (call.status === 'missed') return 'Not answered'
-  if (call.status === 'ended') return 'Call ended'
-  if (call.status === 'failed') return 'Call failed'
+  if (call.status === 'ringing') return isCaller ? t('call.calling') : t('call.ringing')
+  if (call.status === 'declined') return t('call.declined')
+  if (call.status === 'missed') return t('call.notAnswered')
+  if (call.status === 'ended') return t('call.ended')
+  if (call.status === 'failed') return t('call.failed')
   if (call.status === 'accepted') {
-    if (connectionState === 'failed') return 'Connection failed'
+    if (connectionState === 'failed') return t('call.connectionFailed')
     if (connectionState === 'connected') return null
-    return 'Connecting…'
+    return t('call.connecting')
   }
   return null
 }
@@ -67,6 +69,7 @@ function statusLabel(call: CallRow | null, isCaller: boolean, connectionState: s
 export default function CallPage() {
   const supabase = createClient()
   const router = useRouter()
+  const { t } = useLanguage()
   const { callId } = useParams<{ callId: string }>()
   const { loading: userLoading, portalUserId, committeeAdminId } = useMyIdentity()
   const myId = portalUserId ?? committeeAdminId
@@ -89,7 +92,7 @@ export default function CallPage() {
     if (userLoading || !myId) return
     (async () => {
       const { data } = await supabase.from('calls').select('*').eq('id', callId).maybeSingle()
-      if (!data) { toast.error("This call can't be found."); router.replace('/'); return }
+      if (!data) { toast.error(t('call.notFound')); router.replace('/'); return }
       const row = data as CallRow
       setCall(row)
       const callerIsMe = (!!row.caller_portal_user_id && row.caller_portal_user_id === portalUserId) || (!!row.caller_admin_user_id && row.caller_admin_user_id === committeeAdminId)
@@ -220,7 +223,7 @@ export default function CallPage() {
     return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
   }
 
-  const label = peer.mediaError ?? statusLabel(call, isCaller, peer.connectionState)
+  const label = peer.mediaError ?? statusLabel(call, isCaller, peer.connectionState, t)
   const isVideoCall = call.kind === 'video'
 
   return (
@@ -257,7 +260,7 @@ export default function CallPage() {
           // so the preview came back as an empty paused player with the
           // browser's own play-button overlay instead of the live feed.
           // eslint-disable-next-line jsx-a11y/media-has-caption
-          <video ref={localVideoRef} autoPlay playsInline muted className={`absolute bottom-24 right-4 w-28 h-40 object-cover rounded-xl border border-gs-border bg-black ${peer.cameraOff ? 'hidden' : ''}`} />
+          <video ref={localVideoRef} autoPlay playsInline muted className={`absolute bottom-24 end-4 w-28 h-40 object-cover rounded-xl border border-gs-border bg-black ${peer.cameraOff ? 'hidden' : ''}`} />
         )}
       </div>
 
@@ -265,7 +268,7 @@ export default function CallPage() {
         <button
           onClick={peer.toggleMic}
           className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.micMuted ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
-          aria-label={peer.micMuted ? 'Unmute' : 'Mute'}
+          aria-label={peer.micMuted ? t('chat.unmute') : t('chat.mute')}
         >
           {peer.micMuted ? <MicOff size={24} /> : <Mic size={24} />}
         </button>
@@ -273,7 +276,7 @@ export default function CallPage() {
           <button
             onClick={peer.toggleCamera}
             className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.cameraOff ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
-            aria-label={peer.cameraOff ? 'Turn camera on' : 'Turn camera off'}
+            aria-label={peer.cameraOff ? t('call.cameraOnAria') : t('call.cameraOffAria')}
           >
             {peer.cameraOff ? <VideoOff size={24} /> : <Video size={24} />}
           </button>
@@ -282,7 +285,7 @@ export default function CallPage() {
           <button
             onClick={(e) => { e.stopPropagation(); peer.switchCamera() }}
             className="w-14 h-14 rounded-full flex items-center justify-center text-white bg-gs-surface-2/60"
-            aria-label="Switch camera"
+            aria-label={t('call.switchCameraAria')}
           >
             <SwitchCamera size={24} />
           </button>
@@ -290,11 +293,11 @@ export default function CallPage() {
         <button
           onClick={(e) => { e.stopPropagation(); peer.toggleSpeaker() }}
           className={`w-14 h-14 rounded-full flex items-center justify-center text-white ${peer.speakerOn ? 'bg-gs-surface-2' : 'bg-gs-surface-2/60'}`}
-          aria-label={peer.speakerOn ? 'Turn speaker off' : 'Turn speaker on'}
+          aria-label={peer.speakerOn ? t('call.speakerOffAria') : t('call.speakerOnAria')}
         >
           {peer.speakerOn ? <Volume2 size={24} /> : <Volume1 size={24} />}
         </button>
-        <button onClick={handleEndCall} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label="End call">
+        <button onClick={handleEndCall} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label={t('call.endCallAria')}>
           <PhoneOff size={28} />
         </button>
       </div>

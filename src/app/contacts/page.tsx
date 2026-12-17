@@ -2,18 +2,21 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Users, CheckCircle2, Share2 } from 'lucide-react'
+import { Users, CheckCircle2, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { friendlyError } from '@/lib/errors'
 import { Avatar } from '@/components/Avatar'
+import { BackIcon } from '@/components/BackIcon'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { useContactMatches, type Match, type DeviceContact } from '@/hooks/useContactMatches'
 
 export default function ContactsPage() {
   const supabase = createClient()
   const router = useRouter()
+  const { t } = useLanguage()
   const { loading: userLoading, loggedIn } = useMyIdentity()
   const { isNative, status, errorDetail, contacts, matchByContact, scan } = useContactMatches()
   const [starting, setStarting] = useState<string | null>(null)
@@ -42,7 +45,7 @@ export default function ContactsPage() {
   }
 
   if (userLoading || isNative === null) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to use Contacts.</div>
+  if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">{t('common.needAccount')}</div>
 
   const sorted = [...contacts].sort((a, b) => {
     const am = matchByContact.has(a.id), bm = matchByContact.has(b.id)
@@ -53,37 +56,29 @@ export default function ContactsPage() {
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4">
       <div className="flex items-center gap-3 mb-4">
-        <Link href="/" className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
+        <Link href="/" className="text-gs-text-muted hover:text-gs-text"><BackIcon size={20} /></Link>
         <Users size={18} className="text-gs-primary" />
-        <h1 className="font-bold text-gs-text">Contacts</h1>
+        <h1 className="font-bold text-gs-text">{t('contacts.title')}</h1>
       </div>
 
       {!isNative ? (
-        <p className="text-gs-text-muted font-sans text-[13.5px] text-center py-16 px-4">
-          Checking your contacts against GupShup needs the installed app (not just the browser) —
-          install it from the home screen, then come back here.
-        </p>
+        <p className="text-gs-text-muted font-sans text-[13.5px] text-center py-16 px-4">{t('contacts.needsApp')}</p>
       ) : status === 'idle' ? (
         <div className="text-center py-16 px-4 flex flex-col items-center gap-3">
-          <p className="text-gs-text-muted font-sans text-[13.5px] max-w-xs">
-            GupShup can check your phone contacts and show which ones already have a village account —
-            nothing is uploaded or stored, your numbers are only ever checked, never saved anywhere.
-          </p>
+          <p className="text-gs-text-muted font-sans text-[13.5px] max-w-xs">{t('contacts.privacyNote')}</p>
           <button onClick={scan} className="bg-gs-primary text-white rounded-xl px-5 py-2.5 font-semibold cursor-pointer">
-            Check my contacts
+            {t('contacts.checkButton')}
           </button>
         </div>
       ) : status === 'asking' || status === 'loading' ? (
         <div className="py-16 flex justify-center"><LoadingDots /></div>
       ) : status === 'denied' ? (
-        <p className="text-gs-text-muted font-sans text-[13.5px] text-center py-16 px-4">
-          Contacts permission was denied — enable it in the phone&apos;s app settings for GupShup to check your contacts.
-        </p>
+        <p className="text-gs-text-muted font-sans text-[13.5px] text-center py-16 px-4">{t('contacts.denied')}</p>
       ) : status === 'error' ? (
         <div className="text-center py-16 px-4 flex flex-col items-center gap-2">
-          <p className="text-gs-text-muted font-sans text-[13.5px]">Something went wrong reading your contacts.</p>
+          <p className="text-gs-text-muted font-sans text-[13.5px]">{t('contacts.errorGeneric')}</p>
           {errorDetail && <p className="text-red-500 font-sans text-[11.5px] max-w-xs break-words">{errorDetail}</p>}
-          <button onClick={scan} className="mt-2 text-gs-primary font-sans text-[13px] font-semibold cursor-pointer">Try again</button>
+          <button onClick={scan} className="mt-2 text-gs-primary font-sans text-[13px] font-semibold cursor-pointer">{t('common.tryAgain')}</button>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
@@ -111,7 +106,7 @@ export default function ContactsPage() {
                     onClick={() => invite(c)}
                     className="shrink-0 flex items-center gap-1.5 text-[12px] font-sans font-semibold text-gs-primary border border-gs-primary/30 rounded-full px-3 py-1.5 cursor-pointer"
                   >
-                    <Share2 size={13} /> Invite
+                    <Share2 size={13} /> {t('contacts.invite')}
                   </button>
                 )}
               </div>

@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { Avatar } from '@/components/Avatar'
 import { friendlyError } from '@/lib/errors'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 interface IncomingCall {
   id: string
@@ -37,6 +38,7 @@ function playRingBeep(ctx: AudioContext) {
 export function IncomingCallListener() {
   const router = useRouter()
   const supabase = createClient()
+  const { t } = useLanguage()
   const { loading, portalUserId, committeeAdminId } = useMyIdentity()
   const [incoming, setIncoming] = useState<IncomingCall | null>(null)
   const myId = portalUserId ?? committeeAdminId
@@ -126,13 +128,13 @@ export function IncomingCallListener() {
       <div className="flex-1 flex flex-col items-center justify-center gap-4">
         <Avatar url={incoming.callerAvatarUrl} name={incoming.callerName} size={120} />
         <h2 className="text-2xl font-bold text-gs-text">{incoming.callerName}</h2>
-        <p className="text-gs-text-muted">{incoming.kind === 'video' ? 'Incoming video call…' : 'Incoming voice call…'}</p>
+        <p className="text-gs-text-muted">{incoming.kind === 'video' ? t('call.incomingVideo') : t('call.incomingVoice')}</p>
       </div>
       <div className="flex items-center gap-16">
-        <button onClick={decline} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label="Decline">
+        <button onClick={decline} className="w-16 h-16 rounded-full bg-red-600 flex items-center justify-center text-white" aria-label={t('call.decline')}>
           <PhoneOff size={28} />
         </button>
-        <button onClick={accept} className="w-16 h-16 rounded-full bg-green-600 flex items-center justify-center text-white" aria-label="Accept">
+        <button onClick={accept} className="w-16 h-16 rounded-full bg-green-600 flex items-center justify-center text-white" aria-label={t('call.accept')}>
           {incoming.kind === 'video' ? <Video size={28} /> : <Phone size={28} />}
         </button>
       </div>

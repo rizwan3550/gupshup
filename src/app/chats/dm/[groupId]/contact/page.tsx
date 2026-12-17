@@ -3,15 +3,18 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ArrowLeft, Bell, BellOff, Ban } from 'lucide-react'
+import { Bell, BellOff, Ban } from 'lucide-react'
+import { BackIcon } from '@/components/BackIcon'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { Avatar } from '@/components/Avatar'
 import { friendlyError } from '@/lib/errors'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 export default function DmContactPage() {
   const supabase = createClient()
+  const { t } = useLanguage()
   const { groupId } = useParams<{ groupId: string }>()
   const { loading: userLoading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
   const [otherName, setOtherName] = useState<string | null>(null)
@@ -76,19 +79,19 @@ export default function DmContactPage() {
 
   const toggleBlock = async () => {
     if (busy) return
-    if (!blocked && !window.confirm(`Block ${otherName ?? 'this person'}? They won't be able to message or call you until you unblock them.`)) return
+    if (!blocked && !window.confirm(t('chat.blockConfirm', { name: otherName ?? t('blocked.unknown') }))) return
     setBusy(true)
     try {
       if (blocked) {
         const { error } = await supabase.rpc('unblock_chat_person', { p_target_portal_user_id: otherPortalId, p_target_admin_user_id: otherAdminId })
         if (error) throw error
         setBlocked(false)
-        toast.success(`Unblocked ${otherName ?? 'this person'}`)
+        toast.success(t('chat.unblockToast', { name: otherName ?? t('blocked.unknown') }))
       } else {
         const { error } = await supabase.rpc('block_chat_person', { p_target_portal_user_id: otherPortalId, p_target_admin_user_id: otherAdminId })
         if (error) throw error
         setBlocked(true)
-        toast.success(`Blocked ${otherName ?? 'this person'}`)
+        toast.success(t('chat.blockToast', { name: otherName ?? t('blocked.unknown') }))
       }
     } catch (e) {
       toast.error(friendlyError(e))
@@ -98,14 +101,14 @@ export default function DmContactPage() {
   }
 
   if (loading || userLoading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">You need an account to view this.</div>
-  if (denied) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">This conversation isn't available.</div>
+  if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">{t('common.needAccount')}</div>
+  if (denied) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">{t('chat.dmNotAvailable')}</div>
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4">
       <div className="flex items-center gap-3 mb-4">
-        <Link href={`/chats/dm/${groupId}`} className="text-gs-text-muted hover:text-gs-text"><ArrowLeft size={20} /></Link>
-        <h1 className="font-bold text-gs-text">Contact info</h1>
+        <Link href={`/chats/dm/${groupId}`} className="text-gs-text-muted hover:text-gs-text"><BackIcon /></Link>
+        <h1 className="font-bold text-gs-text">{t('chat.contactInfoTitle')}</h1>
       </div>
 
       <div className="flex flex-col items-center gap-2 mb-6">
@@ -119,7 +122,7 @@ export default function DmContactPage() {
         className="w-full flex items-center justify-between gap-2 bg-gs-surface border border-gs-border rounded-2xl p-4 cursor-pointer disabled:opacity-60"
       >
         <span className="flex items-center gap-2.5 text-[13.5px] font-sans font-semibold text-gs-text">
-          {muted ? <BellOff size={16} className="text-gs-text-muted" /> : <Bell size={16} className="text-gs-text-muted" />} Mute notifications
+          {muted ? <BellOff size={16} className="text-gs-text-muted" /> : <Bell size={16} className="text-gs-text-muted" />} {t('chat.muteNotifications')}
         </span>
         <span className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${muted ? 'bg-gs-primary' : 'bg-gs-surface-2'}`}>
           <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${muted ? 'translate-x-5' : 'translate-x-1'}`} />
@@ -131,7 +134,7 @@ export default function DmContactPage() {
         disabled={busy}
         className="w-full flex items-center gap-2.5 bg-gs-surface border border-gs-border rounded-2xl p-4 mt-3 cursor-pointer disabled:opacity-60 text-[13.5px] font-sans font-semibold text-red-500"
       >
-        <Ban size={16} /> {blocked ? `Unblock ${otherName ?? 'this person'}` : `Block ${otherName ?? 'this person'}`}
+        <Ban size={16} /> {blocked ? t('chat.unblockPersonButton', { name: otherName ?? t('blocked.unknown') }) : t('chat.blockPersonButton', { name: otherName ?? t('blocked.unknown') })}
       </button>
     </div>
   )

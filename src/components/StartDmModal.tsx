@@ -5,11 +5,13 @@ import { createClient } from '@/lib/supabase/client'
 import { friendlyError } from '@/lib/errors'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/Avatar'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 interface Person { id: string; name: string; is_portal: boolean; avatar_url: string | null }
 
 export default function StartDmModal({ onClose, onStarted }: { onClose: () => void; onStarted: (groupId: string) => void }) {
   const supabase = createClient()
+  const { t } = useLanguage()
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Person[]>([])
   const [starting, setStarting] = useState(false)
@@ -43,7 +45,7 @@ export default function StartDmModal({ onClose, onStarted }: { onClose: () => vo
     <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-gs-surface rounded-2xl w-full max-w-sm shadow-xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 py-3 border-b border-gs-border">
-          <h3 className="font-sans text-[14px] font-bold text-gs-text">New message</h3>
+          <h3 className="font-sans text-[14px] font-bold text-gs-text">{t('modal.newMessageTitle')}</h3>
           <button onClick={onClose} className="cursor-pointer text-gs-text-muted hover:text-gs-text"><X size={18} /></button>
         </div>
         <div className="p-3">
@@ -53,7 +55,7 @@ export default function StartDmModal({ onClose, onStarted }: { onClose: () => vo
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name…"
+              placeholder={t('modal.searchByName')}
               className="flex-1 bg-transparent outline-none text-[14px] font-sans"
             />
           </div>
@@ -61,20 +63,20 @@ export default function StartDmModal({ onClose, onStarted }: { onClose: () => vo
         <div className="max-h-72 overflow-y-auto pb-2">
           {results.length === 0 ? (
             <p className="text-center text-gs-text-muted font-sans text-[13px] py-6">
-              {query ? 'No one found' : 'Start typing a name'}
+              {query ? t('modal.noOneFound') : t('modal.startTypingName')}
             </p>
           ) : results.map((p) => (
             <button
               key={`${p.is_portal}-${p.id}`}
               disabled={starting}
               onClick={() => start(p)}
-              className="w-full flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-gs-surface-2 cursor-pointer disabled:opacity-50 text-left"
+              className="w-full flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-gs-surface-2 cursor-pointer disabled:opacity-50 text-start"
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <Avatar url={p.avatar_url} name={p.name} size={30} />
                 <span className="font-sans text-[14px] text-gs-text truncate">{p.name}</span>
               </span>
-              <span className="text-[11px] font-sans text-gs-text-muted shrink-0">{p.is_portal ? 'Resident' : 'Committee'}</span>
+              <span className="text-[11px] font-sans text-gs-text-muted shrink-0">{p.is_portal ? t('modal.resident') : t('modal.committee')}</span>
             </button>
           ))}
         </div>

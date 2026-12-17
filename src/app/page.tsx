@@ -11,10 +11,12 @@ import { ChatRow, type ChatRowData } from '@/components/ChatRow'
 import StartDmModal from '@/components/StartDmModal'
 import CreateGroupModal from '@/components/CreateGroupModal'
 import { createClient } from '@/lib/supabase/client'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 export default function HomePage() {
   const supabase = createClient()
   const router = useRouter()
+  const { t } = useLanguage()
   const { loading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
   const [chats, setChats] = useState<ChatRowData[]>([])
   const [chatsLoading, setChatsLoading] = useState(true)
@@ -44,12 +46,10 @@ export default function HomePage() {
   if (!loggedIn) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center gap-4">
-        <h1 className="text-2xl font-bold text-gs-text">GupShup</h1>
-        <p className="text-gs-text-muted max-w-xs">
-          Already logged into the Dhab Pari portal in this same browser? Refresh this page. Otherwise, log in below.
-        </p>
+        <h1 className="text-2xl font-bold text-gs-text">{t('home.title')}</h1>
+        <p className="text-gs-text-muted max-w-xs">{t('home.notLoggedInHint')}</p>
         <Link href="/login" className="flex items-center gap-2 bg-gs-primary text-white px-5 py-2.5 rounded-xl font-semibold">
-          <LogIn size={16} /> Log in
+          <LogIn size={16} /> {t('common.logIn')}
         </Link>
       </div>
     )
@@ -63,27 +63,27 @@ export default function HomePage() {
   return (
     <div className="min-h-screen max-w-md mx-auto flex flex-col h-screen">
       <div className="px-5 pt-5 pb-3 shrink-0">
-        <h1 className="text-xl font-bold text-gs-text mb-3">GupShup</h1>
+        <h1 className="text-xl font-bold text-gs-text mb-3">{t('home.title')}</h1>
         <DownloadAppBanner />
       </div>
 
       <div className="flex-1 overflow-y-auto px-2 pb-20">
         {!hasIdentity ? (
-          <p className="text-gs-text-muted text-[14px] text-center py-10 px-4">No chats available for this account yet.</p>
+          <p className="text-gs-text-muted text-[14px] text-center py-10 px-4">{t('home.noChatsForAccount')}</p>
         ) : chatsLoading ? (
           <div className="py-16 flex justify-center"><LoadingDots /></div>
         ) : (
           <>
             {archivedChats.length > 0 && (
-              <button onClick={() => setShowArchived((v) => !v)} className="w-full flex items-center gap-3 px-3 py-3 hover:bg-gs-surface-2 rounded-xl cursor-pointer text-left">
+              <button onClick={() => setShowArchived((v) => !v)} className="w-full flex items-center gap-3 px-3 py-3 hover:bg-gs-surface-2 rounded-xl cursor-pointer text-start">
                 <div className="w-[50px] h-[50px] rounded-full bg-gs-surface-2 flex items-center justify-center shrink-0"><Archive size={20} className="text-gs-text-muted" /></div>
-                <span className="flex-1 font-sans text-[14px] font-semibold text-gs-text">Archived ({archivedChats.length})</span>
+                <span className="flex-1 font-sans text-[14px] font-semibold text-gs-text">{t('home.archived')} ({archivedChats.length})</span>
                 <ChevronRight size={16} className={`text-gs-text-muted transition-transform ${showArchived ? 'rotate-90' : ''}`} />
               </button>
             )}
             {showArchived && archivedChats.map((c) => <ChatRow key={`${c.kind}-${c.group_id}`} chat={c} onChanged={loadChats} />)}
             {dmAndGroupChats.length === 0 && archivedChats.length === 0 ? (
-              <p className="text-gs-text-muted text-[13.5px] text-center py-16 px-6">No chats yet — tap + to message someone or start a group.</p>
+              <p className="text-gs-text-muted text-[13.5px] text-center py-16 px-6">{t('home.noChatsYet')}</p>
             ) : (
               dmAndGroupChats.map((c) => <ChatRow key={`${c.kind}-${c.group_id}`} chat={c} onChanged={loadChats} />)
             )}
@@ -92,22 +92,22 @@ export default function HomePage() {
       </div>
 
       {hasIdentity && (
-        <div className="fixed bottom-20 right-6 flex flex-col items-end gap-3">
+        <div className="fixed bottom-20 end-6 flex flex-col items-end gap-3">
           {showMenu && (
             <div className="flex flex-col gap-2 bg-gs-surface border border-gs-border rounded-2xl shadow-xl overflow-hidden mb-1">
               <button
                 onClick={() => { setShowMenu(false); setShowStart(true) }}
-                className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-left whitespace-nowrap"
+                className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-start whitespace-nowrap"
               >
                 <MessageSquareText size={17} className="text-gs-primary" />
-                <span className="text-[14px] font-sans text-gs-text">New message</span>
+                <span className="text-[14px] font-sans text-gs-text">{t('home.newMessage')}</span>
               </button>
               <button
                 onClick={() => { setShowMenu(false); setShowCreate(true) }}
-                className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-left whitespace-nowrap border-t border-gs-border"
+                className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-start whitespace-nowrap border-t border-gs-border"
               >
                 <UsersRound size={17} className="text-gs-primary" />
-                <span className="text-[14px] font-sans text-gs-text">New group</span>
+                <span className="text-[14px] font-sans text-gs-text">{t('home.newGroup')}</span>
               </button>
             </div>
           )}

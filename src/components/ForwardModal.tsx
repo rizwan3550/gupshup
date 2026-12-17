@@ -7,6 +7,7 @@ import { friendlyError } from '@/lib/errors'
 import { Avatar } from '@/components/Avatar'
 import { ChatRowData } from '@/components/ChatRow'
 import { getIdentityKeyPair, decryptAttachmentBlob, prepareEncryptedSend } from '@/lib/e2ee'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 export interface ForwardableMessage {
   id: string
@@ -30,6 +31,7 @@ function extFor(path: string) {
 
 export function ForwardModal({ messages, onClose, onDone }: { messages: ForwardableMessage[]; onClose: () => void; onDone: () => void }) {
   const supabase = createClient()
+  const { t } = useLanguage()
   const [chats, setChats] = useState<ChatRowData[]>([])
   const [loading, setLoading] = useState(true)
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -129,7 +131,7 @@ export function ForwardModal({ messages, onClose, onDone }: { messages: Forwarda
           }
         }
       }
-      toast.success(`Forwarded to ${picked.size} chat${picked.size > 1 ? 's' : ''}`)
+      toast.success(t('modal.forwardedToast', { count: picked.size }))
       onDone()
     } catch (e) {
       toast.error(friendlyError(e))
@@ -142,19 +144,19 @@ export function ForwardModal({ messages, onClose, onDone }: { messages: Forwarda
     <div className="fixed inset-0 bg-black/60 z-[150] flex items-end sm:items-center justify-center" onClick={onClose}>
       <div className="bg-gs-surface rounded-t-2xl sm:rounded-2xl w-full sm:max-w-sm max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 py-3 border-b border-gs-border">
-          <h3 className="font-sans font-bold text-gs-text">Forward to…</h3>
+          <h3 className="font-sans font-bold text-gs-text">{t('modal.forwardTitle')}</h3>
           <button onClick={onClose} className="text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={18} /></button>
         </div>
         <div className="flex-1 overflow-y-auto px-2 py-2">
           {loading ? (
-            <p className="text-center text-gs-text-muted font-sans text-[13px] py-8">Loading…</p>
+            <p className="text-center text-gs-text-muted font-sans text-[13px] py-8">{t('common.loading')}</p>
           ) : chats.length === 0 ? (
-            <p className="text-center text-gs-text-muted font-sans text-[13px] py-8">No chats yet</p>
+            <p className="text-center text-gs-text-muted font-sans text-[13px] py-8">{t('modal.noChatsYet')}</p>
           ) : chats.map((c) => (
             <button
               key={c.group_id}
               onClick={() => toggle(c.group_id)}
-              className="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-gs-surface-2 cursor-pointer text-left"
+              className="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-gs-surface-2 cursor-pointer text-start"
             >
               <Avatar url={c.avatar_url} name={c.title} size={40} />
               <span className="flex-1 font-sans text-[14px] text-gs-text truncate">{c.title}</span>
@@ -170,7 +172,7 @@ export function ForwardModal({ messages, onClose, onDone }: { messages: Forwarda
             disabled={picked.size === 0 || sending}
             className="w-full bg-gs-primary text-white font-sans font-semibold rounded-full py-2.5 disabled:opacity-40 cursor-pointer"
           >
-            {sending ? 'Sending…' : `Send${picked.size ? ` (${picked.size})` : ''}`}
+            {sending ? t('modal.sending') : `${t('modal.send')}${picked.size ? ` (${picked.size})` : ''}`}
           </button>
         </div>
       </div>
