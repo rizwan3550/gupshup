@@ -199,25 +199,32 @@ export function getIdentityKeyPair(supabase: SupabaseClient): Promise<CryptoKeyP
   return identityKeyPairPromise
 }
 
-const deviceKeysCache = new Map<string, RecipientKeyInfo[]>()
-
 // Every currently-registered device for one account, not just one key --
 // a recipient can have more than one device, and a message's content key
 // needs wrapping once per device so every one of them can read it.
+//
+// Deliberately uncached: a recipient can register a new device (e.g.
+// opening the app on a second phone, or a stuck device finally
+// re-publishing) at any point during a sender's session. Caching this
+// per account for the session's lifetime -- as an earlier version did
+// -- meant a sender whose tab/app had been open since before that
+// happened would keep wrapping every message for only the devices it
+// saw the first time, permanently excluding the new one until the
+// sender's own session restarted. Confirmed live: a session that had
+// cached a recipient's single pre-fix device kept producing
+// undecryptable messages for that recipient's new device long after it
+// had successfully registered. This runs once per outgoing message, not
+// a hot path, so there's no real cost to just asking every time.
 export async function getDeviceKeysFor(
   supabase: SupabaseClient, portalUserId: string | null, adminUserId: string | null,
 ): Promise<RecipientKeyInfo[]> {
-  const cacheKey = portalUserId ?? adminUserId ?? ''
-  if (deviceKeysCache.has(cacheKey)) return deviceKeysCache.get(cacheKey) ?? []
   const query = supabase.from('chat_e2e_public_keys').select('device_id, public_key_jwk')
   const { data } = portalUserId
     ? await query.eq('portal_user_id', portalUserId)
     : await query.eq('admin_user_id', adminUserId)
-  const rows = ((data ?? []) as { device_id: string; public_key_jwk: JsonWebKey }[]).map((r) => ({
+  return ((data ?? []) as { device_id: string; public_key_jwk: JsonWebKey }[]).map((r) => ({
     portalUserId, adminUserId, deviceId: r.device_id, publicKeyJwk: r.public_key_jwk,
   }))
-  deviceKeysCache.set(cacheKey, rows)
-  return rows
 }
 
 async function deriveWrappingKey(myPrivateKey: CryptoKey, theirPublicKeyJwk: JsonWebKey): Promise<CryptoKey> {
