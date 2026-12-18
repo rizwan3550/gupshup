@@ -235,6 +235,7 @@ export const translations = {
     'chat.needAccountDm': 'You need an account to send messages.',
     'chat.dmNotAvailable': "This conversation isn't available.",
     'chat.moreOptionsAria': 'More options',
+    'chat.groupInfoAria': 'Group info',
     'chat.unblockFirstToast': 'Unblock {name} first',
     'chat.youBlockedPerson': 'You blocked {name} · tap to unblock',
 
@@ -493,6 +494,7 @@ export const translations = {
     'chat.needAccountDm': 'پیغام بھیجنے کے لیے آپ کو اکاؤنٹ درکار ہے۔',
     'chat.dmNotAvailable': 'یہ بات چیت دستیاب نہیں ہے۔',
     'chat.moreOptionsAria': 'مزید آپشنز',
+    'chat.groupInfoAria': 'گروپ کی معلومات',
     'chat.unblockFirstToast': 'پہلے {name} کو ان بلاک کریں',
     'chat.youBlockedPerson': 'آپ نے {name} کو بلاک کر رکھا ہے · ان بلاک کرنے کے لیے دبائیں',
 
