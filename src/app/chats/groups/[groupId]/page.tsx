@@ -6,6 +6,7 @@ import { Settings, MoreVertical, Search as SearchIcon, Images, Download, Trash2,
 import { BackIcon } from '@/components/BackIcon'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
+import { useClickOutside } from '@/hooks/useClickOutside'
 import { LoadingDots } from '@/components/LoadingDots'
 import { Avatar } from '@/components/Avatar'
 import ChatThread, { ChatThreadHandle } from '@/components/ChatThread'
@@ -25,6 +26,8 @@ export default function GroupThreadPage() {
   const [threadMuted, setThreadMuted] = useState(false)
   const [overflowOpen, setOverflowOpen] = useState(false)
   const chatRef = useRef<ChatThreadHandle>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useClickOutside(menuRef, () => setOverflowOpen(false), overflowOpen)
 
   const myId = portalUserId ?? committeeAdminId
 
@@ -51,14 +54,14 @@ export default function GroupThreadPage() {
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
-      <div className="flex items-center gap-3 mb-4 relative">
+      <div className="flex items-center gap-3 mb-4">
         <Link href="/" className="text-gs-text-muted hover:text-gs-text shrink-0"><BackIcon /></Link>
         <Link href={`/chats/groups/${groupId}/info`} className="flex items-center gap-3 flex-1 min-w-0">
           <Avatar url={avatarUrl} name={name} size={34} />
           <h1 className="font-bold text-gs-text truncate">{name}</h1>
         </Link>
         {threadMuted && <BellOff size={14} className="text-gs-text-muted" />}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-4 relative" ref={menuRef}>
           <Link href={`/chats/groups/${groupId}/info`} className="text-gs-text-muted hover:text-gs-text shrink-0" aria-label={t('chat.groupInfoAria')}><Settings size={19} /></Link>
           <button onClick={() => setOverflowOpen((o) => !o)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-1" aria-label={t('chat.moreOptionsAria')}>
             <MoreVertical size={20} />

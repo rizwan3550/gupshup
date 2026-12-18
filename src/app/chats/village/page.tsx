@@ -5,6 +5,7 @@ import { MessageCircle, MoreVertical, Search as SearchIcon, Images, Download, Tr
 import { BackIcon } from '@/components/BackIcon'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
+import { useClickOutside } from '@/hooks/useClickOutside'
 import { LoadingDots } from '@/components/LoadingDots'
 import ChatThread, { ChatThreadHandle } from '@/components/ChatThread'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
@@ -18,6 +19,8 @@ export default function VillageChatPage() {
   const [threadMuted, setThreadMuted] = useState(false)
   const [overflowOpen, setOverflowOpen] = useState(false)
   const chatRef = useRef<ChatThreadHandle>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useClickOutside(menuRef, () => setOverflowOpen(false), overflowOpen)
 
   useEffect(() => {
     if (!portalUserId) { if (!userLoading) setLoading(false); return }
@@ -34,7 +37,7 @@ export default function VillageChatPage() {
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
-      <div className="flex items-center gap-3 mb-4 relative">
+      <div className="flex items-center gap-3 mb-4 relative" ref={menuRef}>
         <Link href="/" className="text-gs-text-muted hover:text-gs-text"><BackIcon /></Link>
         <MessageCircle size={18} className="text-gs-primary" />
         <h1 className="font-bold text-gs-text flex-1 min-w-0 truncate">{t('chat.villageChatTitle')}</h1>

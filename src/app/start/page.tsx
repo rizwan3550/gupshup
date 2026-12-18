@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Search, UsersRound, MoreVertical, Megaphone } from 'lucide-react'
@@ -10,6 +10,7 @@ import { Avatar } from '@/components/Avatar'
 import { BackIcon } from '@/components/BackIcon'
 import { LoadingDots } from '@/components/LoadingDots'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
+import { useClickOutside } from '@/hooks/useClickOutside'
 import CreateGroupModal from '@/components/CreateGroupModal'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 
@@ -25,6 +26,8 @@ export default function StartPage() {
   const [starting, setStarting] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useClickOutside(menuRef, () => setShowMenu(false), showMenu)
 
   useEffect(() => {
     const timer = setTimeout(async () => {
@@ -60,7 +63,7 @@ export default function StartPage() {
         <Link href="/" className="text-gs-text-muted hover:text-gs-text"><BackIcon /></Link>
         <h1 className="flex-1 font-bold text-gs-text">{t('start.title')}</h1>
         {isGroupAdmin && (
-          <div className="relative">
+          <div className="relative" ref={menuRef}>
             <button onClick={() => setShowMenu((v) => !v)} className="text-gs-text-muted hover:text-gs-text cursor-pointer p-1">
               <MoreVertical size={20} />
             </button>
