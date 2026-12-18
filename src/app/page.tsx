@@ -2,27 +2,21 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { LogIn, Plus, MessageSquareText, UsersRound, Megaphone, X, Archive, ChevronRight } from 'lucide-react'
+import { LogIn, Plus, Archive, ChevronRight } from 'lucide-react'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { DownloadAppBanner } from '@/components/DownloadAppBanner'
 import { BottomNav } from '@/components/BottomNav'
 import { ChatRow, type ChatRowData } from '@/components/ChatRow'
-import StartDmModal from '@/components/StartDmModal'
-import CreateGroupModal from '@/components/CreateGroupModal'
 import { createClient } from '@/lib/supabase/client'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 export default function HomePage() {
   const supabase = createClient()
-  const router = useRouter()
   const { t } = useLanguage()
-  const { loading, loggedIn, portalUserId, committeeAdminId, isGroupAdmin } = useMyIdentity()
+  const { loading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
   const [chats, setChats] = useState<ChatRowData[]>([])
   const [chatsLoading, setChatsLoading] = useState(true)
-  const [showMenu, setShowMenu] = useState(false)
-  const [showStart, setShowStart] = useState(false)
-  const [showCreate, setShowCreate] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
 
   const loadChats = () => {
@@ -92,55 +86,12 @@ export default function HomePage() {
       </div>
 
       {hasIdentity && (
-        <div className="fixed bottom-20 end-6 flex flex-col items-end gap-3">
-          {showMenu && (
-            <div className="flex flex-col gap-2 bg-gs-surface border border-gs-border rounded-2xl shadow-xl overflow-hidden mb-1">
-              <button
-                onClick={() => { setShowMenu(false); setShowStart(true) }}
-                className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-start whitespace-nowrap"
-              >
-                <MessageSquareText size={17} className="text-gs-primary" />
-                <span className="text-[14px] font-sans text-gs-text">{t('home.newMessage')}</span>
-              </button>
-              <button
-                onClick={() => { setShowMenu(false); setShowCreate(true) }}
-                className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-start whitespace-nowrap border-t border-gs-border"
-              >
-                <UsersRound size={17} className="text-gs-primary" />
-                <span className="text-[14px] font-sans text-gs-text">{t('home.newGroup')}</span>
-              </button>
-              {isGroupAdmin && (
-                <Link
-                  href="/broadcast/new"
-                  onClick={() => setShowMenu(false)}
-                  className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-start whitespace-nowrap border-t border-gs-border"
-                >
-                  <Megaphone size={17} className="text-gs-primary" />
-                  <span className="text-[14px] font-sans text-gs-text">{t('home.newBroadcast')}</span>
-                </Link>
-              )}
-            </div>
-          )}
-          <button
-            onClick={() => setShowMenu((v) => !v)}
-            className="bg-gs-primary text-white rounded-full w-14 h-14 flex items-center justify-center shadow-xl cursor-pointer"
-          >
-            {showMenu ? <X size={22} /> : <Plus size={24} />}
-          </button>
-        </div>
-      )}
-
-      {showStart && (
-        <StartDmModal
-          onClose={() => setShowStart(false)}
-          onStarted={(groupId) => router.push(`/chats/dm/${groupId}`)}
-        />
-      )}
-      {showCreate && (
-        <CreateGroupModal
-          onClose={() => setShowCreate(false)}
-          onCreated={(groupId) => router.push(`/chats/groups/${groupId}`)}
-        />
+        <Link
+          href="/start"
+          className="fixed bottom-20 end-6 bg-gs-primary text-white rounded-full w-14 h-14 flex items-center justify-center shadow-xl cursor-pointer"
+        >
+          <Plus size={24} />
+        </Link>
       )}
 
       {hasIdentity && <BottomNav />}

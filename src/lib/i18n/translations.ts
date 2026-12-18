@@ -24,8 +24,8 @@ export const translations = {
     'home.noChatsForAccount': 'No chats available for this account yet.',
     'home.noChatsYet': 'No chats yet — tap + to message someone or start a group.',
     'home.archived': 'Archived',
-    'home.newMessage': 'New message',
     'home.newGroup': 'New group',
+    'start.title': 'Select contact',
     'home.newBroadcast': 'New broadcast',
 
     'community.title': 'Community',
@@ -248,7 +248,6 @@ export const translations = {
     'chat.unblockFirstToast': 'Unblock {name} first',
     'chat.youBlockedPerson': 'You blocked {name} · tap to unblock',
 
-    'modal.newMessageTitle': 'New message',
     'modal.searchByName': 'Search by name…',
     'modal.noOneFound': 'No one found',
     'modal.startTypingName': 'Start typing a name',
@@ -325,8 +324,8 @@ export const translations = {
     'home.noChatsForAccount': 'اس اکاؤنٹ کے لیے ابھی کوئی چیٹ دستیاب نہیں۔',
     'home.noChatsYet': 'ابھی کوئی چیٹ نہیں — کسی کو پیغام بھیجنے یا گروپ بنانے کے لیے + دبائیں۔',
     'home.archived': 'محفوظ شدہ',
-    'home.newMessage': 'نیا پیغام',
     'home.newGroup': 'نیا گروپ',
+    'start.title': 'رابطہ منتخب کریں',
     'home.newBroadcast': 'نیا براڈکاسٹ',
 
     'community.title': 'کمیونٹی',
@@ -549,7 +548,6 @@ export const translations = {
     'chat.unblockFirstToast': 'پہلے {name} کو ان بلاک کریں',
     'chat.youBlockedPerson': 'آپ نے {name} کو بلاک کر رکھا ہے · ان بلاک کرنے کے لیے دبائیں',
 
-    'modal.newMessageTitle': 'نیا پیغام',
     'modal.searchByName': 'نام سے تلاش کریں…',
     'modal.noOneFound': 'کوئی نہیں ملا',
     'modal.startTypingName': 'نام ٹائپ کرنا شروع کریں',
