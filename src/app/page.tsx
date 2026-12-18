@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { LogIn, Plus, MessageSquareText, UsersRound, X, Archive, ChevronRight } from 'lucide-react'
+import { LogIn, Plus, MessageSquareText, UsersRound, Megaphone, X, Archive, ChevronRight } from 'lucide-react'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { DownloadAppBanner } from '@/components/DownloadAppBanner'
@@ -109,6 +109,16 @@ export default function HomePage() {
                 <UsersRound size={17} className="text-gs-primary" />
                 <span className="text-[14px] font-sans text-gs-text">{t('home.newGroup')}</span>
               </button>
+              {committeeAdminId && (
+                <Link
+                  href="/broadcast/new"
+                  onClick={() => setShowMenu(false)}
+                  className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-start whitespace-nowrap border-t border-gs-border"
+                >
+                  <Megaphone size={17} className="text-gs-primary" />
+                  <span className="text-[14px] font-sans text-gs-text">{t('home.newBroadcast')}</span>
+                </Link>
+              )}
             </div>
           )}
           <button

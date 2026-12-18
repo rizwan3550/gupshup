@@ -2,7 +2,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin, PlusCircle } from 'lucide-react'
+import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin, PlusCircle, Megaphone } from 'lucide-react'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -43,6 +43,7 @@ interface Message {
   seen: boolean
   mentions: MentionTag[] | null
   forwarded: boolean
+  is_broadcast: boolean
   edited: boolean
   pending?: boolean
   localPreviewUrl?: string
@@ -827,7 +828,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
       reply_to_message_id: replyMsg?.id ?? null, reply_to_body: replyMsg?.body ?? null,
       reply_to_sender_name: replyMsg?.sender_name ?? null, reply_to_sender_avatar_url: replyMsg?.sender_avatar_url ?? null,
       reply_to_kind: replyMsg?.kind ?? null, reply_to_attachment_path: replyMsg?.attachment_path ?? null,
-      seen: false, mentions: null, forwarded: false, edited: false, pending: true, localPreviewUrl,
+      seen: false, mentions: null, forwarded: false, is_broadcast: false, edited: false, pending: true, localPreviewUrl,
     }
   }
 
@@ -1440,6 +1441,11 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                   {m.forwarded && !m.is_deleted && (
                     <span className="flex items-center gap-1 text-[11px] font-sans italic text-gs-text-muted mb-0.5">
                       <Forward size={11} /> {t('chat.forwarded')}
+                    </span>
+                  )}
+                  {m.is_broadcast && !m.is_deleted && (
+                    <span className="flex items-center gap-1 text-[11px] font-sans italic text-gs-text-muted mb-0.5">
+                      <Megaphone size={11} /> {t('chat.broadcast')}
                     </span>
                   )}
                   {m.kind === 'call' && !m.is_deleted && parseCallLog(m.body) ? (() => {
