@@ -9,7 +9,16 @@ import { DownloadAppBanner } from '@/components/DownloadAppBanner'
 import { BottomNav } from '@/components/BottomNav'
 import { ChatRow, type ChatRowData } from '@/components/ChatRow'
 import { createClient } from '@/lib/supabase/client'
+import { getIdentityKeyPair, getMyDeviceId, decryptMessageBody } from '@/lib/e2ee'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+
+interface RawChatRow extends ChatRowData {
+  last_encrypted: boolean
+  last_body_iv: string | null
+  last_my_wrapped_key: string | null
+  last_my_wrap_iv: string | null
+  last_sender_public_key_jwk: JsonWebKey | null
+}
 
 export default function HomePage() {
   const supabase = createClient()
@@ -19,11 +28,21 @@ export default function HomePage() {
   const [chatsLoading, setChatsLoading] = useState(true)
   const [showArchived, setShowArchived] = useState(false)
 
-  const loadChats = () => {
-    supabase.rpc('list_my_chats').then(({ data }) => {
-      setChats((data ?? []) as ChatRowData[])
-      setChatsLoading(false)
-    })
+  const loadChats = async () => {
+    const myDeviceId = await getMyDeviceId()
+    const { data } = await supabase.rpc('list_my_chats', { p_my_device_id: myDeviceId })
+    const rows = (data ?? []) as RawChatRow[]
+    const { privateKey } = await getIdentityKeyPair(supabase)
+    const decrypted = await Promise.all(rows.map(async (r): Promise<ChatRowData> => {
+      if (!r.last_encrypted || r.last_body === null) return r
+      const body = await decryptMessageBody(privateKey, {
+        body: r.last_body, encrypted: true, body_iv: r.last_body_iv,
+        my_wrapped_key: r.last_my_wrapped_key, my_wrap_iv: r.last_my_wrap_iv, sender_public_key_jwk: r.last_sender_public_key_jwk,
+      })
+      return { ...r, last_body: body }
+    }))
+    setChats(decrypted)
+    setChatsLoading(false)
   }
 
   useEffect(() => {
