@@ -17,7 +17,7 @@ export default function HomePage() {
   const supabase = createClient()
   const router = useRouter()
   const { t } = useLanguage()
-  const { loading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
+  const { loading, loggedIn, portalUserId, committeeAdminId, isGroupAdmin } = useMyIdentity()
   const [chats, setChats] = useState<ChatRowData[]>([])
   const [chatsLoading, setChatsLoading] = useState(true)
   const [showMenu, setShowMenu] = useState(false)
@@ -109,14 +109,16 @@ export default function HomePage() {
                 <UsersRound size={17} className="text-gs-primary" />
                 <span className="text-[14px] font-sans text-gs-text">{t('home.newGroup')}</span>
               </button>
-              <Link
-                href="/broadcast/new"
-                onClick={() => setShowMenu(false)}
-                className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-start whitespace-nowrap border-t border-gs-border"
-              >
-                <Megaphone size={17} className="text-gs-primary" />
-                <span className="text-[14px] font-sans text-gs-text">{t('home.newBroadcast')}</span>
-              </Link>
+              {isGroupAdmin && (
+                <Link
+                  href="/broadcast/new"
+                  onClick={() => setShowMenu(false)}
+                  className="flex items-center gap-2.5 px-4 py-3 hover:bg-gs-surface-2 cursor-pointer text-start whitespace-nowrap border-t border-gs-border"
+                >
+                  <Megaphone size={17} className="text-gs-primary" />
+                  <span className="text-[14px] font-sans text-gs-text">{t('home.newBroadcast')}</span>
+                </Link>
+              )}
             </div>
           )}
           <button

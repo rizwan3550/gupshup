@@ -18,16 +18,19 @@ export function useMyIdentity() {
   const [committeeAdminId, setCommitteeAdminId] = useState<string | null>(null)
   const [committeeName, setCommitteeName] = useState<string | null>(null)
   const [committeeAvatarUrl, setCommitteeAvatarUrl] = useState<string | null>(null)
+  const [isGroupAdmin, setIsGroupAdmin] = useState(false)
 
   useEffect(() => {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { setLoading(false); return }
       setLoggedIn(true)
-      const [{ data: portal }, { data: committeeId }] = await Promise.all([
+      const [{ data: portal }, { data: committeeId }, { data: groupAdmin }] = await Promise.all([
         supabase.from('portal_users').select('id, full_name, avatar_url').eq('auth_user_id', user.id).maybeSingle(),
         supabase.rpc('current_committee_admin_id'),
+        supabase.rpc('is_any_group_admin'),
       ])
+      setIsGroupAdmin(groupAdmin === true)
       setPortalUserId(portal?.id ?? null)
       setPortalName(portal?.full_name ?? null)
       setPortalAvatarUrl(portal?.avatar_url ?? null)
@@ -48,7 +51,7 @@ export function useMyIdentity() {
 
   return {
     loading, loggedIn, portalUserId, portalName, portalAvatarUrl,
-    committeeAdminId, committeeName, committeeAvatarUrl,
+    committeeAdminId, committeeName, committeeAvatarUrl, isGroupAdmin,
     myName: portalName ?? committeeName,
     myAvatarUrl: portalAvatarUrl ?? committeeAvatarUrl,
   }

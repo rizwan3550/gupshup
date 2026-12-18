@@ -299,6 +299,7 @@ export const translations = {
 
     'broadcast.title': 'New broadcast',
     'broadcast.explainer': 'Each person gets your message as a separate private chat — they won’t see each other or your list.',
+    'broadcast.groupAdminOnly': 'Only group admins can send a broadcast. Create or manage a group to become one.',
     'broadcast.messagePlaceholder': 'Type your announcement…',
     'broadcast.sendButton': 'Send to {count}',
     'broadcast.sendingProgress': 'Sending… {sent}/{total}',
@@ -599,6 +600,7 @@ export const translations = {
 
     'broadcast.title': 'نیا براڈکاسٹ',
     'broadcast.explainer': 'ہر شخص کو آپ کا پیغام ایک الگ نجی چیٹ کے طور پر ملے گا — وہ ایک دوسرے کو یا آپ کی فہرست کو نہیں دیکھ سکیں گے۔',
+    'broadcast.groupAdminOnly': 'صرف گروپ ایڈمن ہی براڈکاسٹ بھیج سکتے ہیں۔ ایڈمن بننے کے لیے کوئی گروپ بنائیں یا اس کا انتظام کریں۔',
     'broadcast.messagePlaceholder': 'اپنا اعلان لکھیں…',
     'broadcast.sendButton': '{count} کو بھیجیں',
     'broadcast.sendingProgress': 'بھیجا جا رہا ہے… {sent}/{total}',

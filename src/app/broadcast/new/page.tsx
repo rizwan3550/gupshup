@@ -19,7 +19,7 @@ export default function NewBroadcastPage() {
   const supabase = createClient()
   const router = useRouter()
   const { t } = useLanguage()
-  const { loading: userLoading, loggedIn, portalUserId, committeeAdminId } = useMyIdentity()
+  const { loading: userLoading, loggedIn, portalUserId, committeeAdminId, isGroupAdmin } = useMyIdentity()
   const myId = portalUserId ?? committeeAdminId
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Person[]>([])
@@ -79,6 +79,7 @@ export default function NewBroadcastPage() {
 
   if (userLoading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
   if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">{t('common.needAccount')}</div>
+  if (!isGroupAdmin) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">{t('broadcast.groupAdminOnly')}</div>
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
