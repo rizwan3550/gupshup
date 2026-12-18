@@ -2,155 +2,153 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Megaphone, Search, X } from 'lucide-react'
+import { Megaphone, Plus, UsersRound, Clock3, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { BackIcon } from '@/components/BackIcon'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { friendlyError } from '@/lib/errors'
-import { Avatar } from '@/components/Avatar'
-import { prepareEncryptedSend } from '@/lib/e2ee'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 
-interface Person { id: string; name: string; is_portal: boolean; avatar_url: string | null }
+interface Candidate { kind: 'group' | 'all_residents' | 'inactive_chats'; source_group_id: string | null; name: string; recipient_count: number; inactive_days: number | null }
+interface SavedAudience { id: string; kind: string; name: string; recipient_count: number; created_at: string }
+type Selection = { source: 'candidate'; candidate: Candidate } | { source: 'saved'; audienceId: string }
+
+function kindIcon(kind: string) {
+  if (kind === 'group') return UsersRound
+  if (kind === 'inactive_chats') return Clock3
+  if (kind === 'all_residents') return Users
+  return Megaphone
+}
 
 export default function NewBroadcastPage() {
   const supabase = createClient()
   const router = useRouter()
   const { t } = useLanguage()
-  const { loading: userLoading, loggedIn, portalUserId, committeeAdminId, isGroupAdmin } = useMyIdentity()
-  const myId = portalUserId ?? committeeAdminId
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<Person[]>([])
-  const [selected, setSelected] = useState<Person[]>([])
-  const [body, setBody] = useState('')
-  const [sendProgress, setSendProgress] = useState<{ sent: number; total: number } | null>(null)
+  const { loading: userLoading, loggedIn, isGroupAdmin } = useMyIdentity()
+  const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [saved, setSaved] = useState<SavedAudience[]>([])
+  const [dataLoading, setDataLoading] = useState(true)
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
-    if (!myId) return
-    const selectedKeys = new Set(selected.map((p) => `${p.is_portal}-${p.id}`))
-    const timer = setTimeout(async () => {
-      const { data } = await supabase.rpc('search_people_to_message', { p_query: query })
-      setResults(((data ?? []) as Person[]).filter((p) => !selectedKeys.has(`${p.is_portal}-${p.id}`)))
-    }, 150)
-    return () => clearTimeout(timer)
+    if (!isGroupAdmin) { setDataLoading(false); return }
+    Promise.all([
+      supabase.rpc('list_broadcast_audience_candidates'),
+      supabase.rpc('list_my_saved_broadcast_audiences'),
+    ]).then(([c, s]) => {
+      setCandidates((c.data ?? []) as Candidate[])
+      setSaved((s.data ?? []) as SavedAudience[])
+      setDataLoading(false)
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, myId, selected])
+  }, [isGroupAdmin])
 
-  const toggleSelected = (p: Person) => {
-    setSelected((cur) => cur.some((s) => s.id === p.id && s.is_portal === p.is_portal) ? cur : [...cur, p])
-    setResults((cur) => cur.filter((r) => !(r.id === p.id && r.is_portal === p.is_portal)))
-  }
-
-  const removeSelected = (p: Person) => {
-    setSelected((cur) => cur.filter((s) => !(s.id === p.id && s.is_portal === p.is_portal)))
-  }
-
-  const send = async () => {
-    if (sendProgress || !body.trim() || selected.length === 0) return
-    const text = body.trim()
-    setSendProgress({ sent: 0, total: selected.length })
-    let failures = 0
-    for (const person of selected) {
-      try {
-        const { data: groupId, error: dmErr } = await supabase.rpc('find_or_create_dm', {
-          p_target_portal_user_id: person.is_portal ? person.id : null,
-          p_target_admin_user_id: person.is_portal ? null : person.id,
-        })
-        if (dmErr) throw dmErr
-        const prepared = await prepareEncryptedSend(supabase, groupId as string, 'dm', text)
-        const { error: sendErr } = prepared.encrypted
-          ? await supabase.rpc('post_encrypted_chat_message', {
-              p_group_id: groupId, p_body_ciphertext: prepared.bodyCiphertext, p_body_iv: prepared.bodyIv,
-              p_recipient_keys: prepared.recipientKeys, p_is_broadcast: true,
-            })
-          : await supabase.rpc('post_community_chat_message', { p_group_id: groupId, p_body: text, p_is_broadcast: true })
-        if (sendErr) throw sendErr
-      } catch {
-        failures += 1
+  const next = async () => {
+    if (!selection || submitting) return
+    setSubmitting(true)
+    try {
+      if (selection.source === 'saved') {
+        router.push(`/broadcast/compose/${selection.audienceId}`)
+        return
       }
-      setSendProgress((cur) => cur ? { sent: cur.sent + 1, total: cur.total } : cur)
+      const c = selection.candidate
+      const { data, error } = await supabase.rpc('create_broadcast_audience', {
+        p_name: c.name, p_kind: c.kind, p_source_group_id: c.source_group_id, p_inactive_days: c.inactive_days,
+      })
+      if (error) throw error
+      router.push(`/broadcast/compose/${data}`)
+    } catch (e) {
+      toast.error(friendlyError(e))
+      setSubmitting(false)
     }
-    if (failures > 0) toast.error(t('broadcast.someFailed', { count: failures }))
-    else toast.success(t('broadcast.sentToast', { count: selected.length }))
-    router.push('/')
   }
 
-  if (userLoading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
-  if (!loggedIn || !myId) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">{t('common.needAccount')}</div>
+  if (userLoading || dataLoading) return <div className="min-h-screen flex items-center justify-center"><LoadingDots /></div>
+  if (!loggedIn) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">{t('common.needAccount')}</div>
   if (!isGroupAdmin) return <div className="min-h-screen flex items-center justify-center text-gs-text-muted px-6 text-center">{t('broadcast.groupAdminOnly')}</div>
 
   return (
     <div className="min-h-screen max-w-2xl mx-auto px-4 py-4 flex flex-col h-screen">
-      <div className="flex items-center gap-3 mb-4 shrink-0">
+      <div className="flex items-center gap-3 mb-2 shrink-0">
         <Link href="/" className="text-gs-text-muted hover:text-gs-text"><BackIcon /></Link>
         <Megaphone size={18} className="text-gs-primary" />
         <h1 className="font-bold text-gs-text">{t('broadcast.title')}</h1>
       </div>
 
-      {sendProgress ? (
-        <div className="flex-1 flex flex-col items-center justify-center gap-3">
-          <LoadingDots />
-          <p className="text-gs-text-muted font-sans text-[13.5px]">{t('broadcast.sendingProgress', { sent: sendProgress.sent, total: sendProgress.total })}</p>
-        </div>
-      ) : (
-        <div className="flex-1 overflow-y-auto flex flex-col gap-3">
-          <p className="text-[12.5px] font-sans text-gs-text-muted">{t('broadcast.explainer')}</p>
-
-          {selected.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {selected.map((p) => (
-                <span key={`${p.is_portal}-${p.id}`} className="flex items-center gap-1.5 bg-gs-surface-2 rounded-full ps-1 pe-2.5 py-1">
-                  <Avatar url={p.avatar_url} name={p.name} size={22} />
-                  <span className="text-[12.5px] font-sans text-gs-text">{p.name}</span>
-                  <button onClick={() => removeSelected(p)} className="text-gs-text-muted hover:text-gs-text cursor-pointer"><X size={13} /></button>
-                </span>
-              ))}
-            </div>
-          )}
-
-          <div className="flex items-center gap-2 bg-gs-surface-2 border border-gs-border rounded-xl px-3 py-2">
-            <Search size={15} className="text-gs-text-muted" />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('modal.searchByName')}
-              className="flex-1 bg-transparent outline-none text-[14px] font-sans"
-            />
+      <div className="flex-1 overflow-y-auto">
+        <Link
+          href="/broadcast/new/audience"
+          className="w-full flex items-center gap-3 px-2 py-3 hover:bg-gs-surface-2 rounded-xl cursor-pointer"
+        >
+          <div className="w-10 h-10 rounded-full bg-gs-primary/10 flex items-center justify-center shrink-0">
+            <Plus size={18} className="text-gs-primary" />
           </div>
+          <span className="font-sans text-[14px] font-semibold text-gs-text">{t('broadcast.newAudience')}</span>
+        </Link>
 
-          <div className="flex flex-col gap-1 max-h-60 overflow-y-auto">
-            {results.map((p) => (
-              <button
-                key={`${p.is_portal}-${p.id}`}
-                onClick={() => toggleSelected(p)}
-                className="w-full flex items-center gap-2.5 bg-gs-surface border border-gs-border rounded-2xl p-3 cursor-pointer text-start"
-              >
-                <Avatar url={p.avatar_url} name={p.name} size={32} />
-                <span className="font-sans text-[14px] text-gs-text truncate">{p.name}</span>
-              </button>
-            ))}
-          </div>
+        {candidates.length > 0 && (
+          <>
+            <p className="px-2 pt-4 pb-1 text-[12px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">{t('broadcast.suggestedAudiences')}</p>
+            {candidates.map((c) => {
+              const Icon = kindIcon(c.kind)
+              const isSelected = selection?.source === 'candidate' && selection.candidate.kind === c.kind && selection.candidate.source_group_id === c.source_group_id
+              return (
+                <button
+                  key={`${c.kind}-${c.source_group_id ?? ''}`}
+                  onClick={() => setSelection({ source: 'candidate', candidate: c })}
+                  className="w-full flex items-center gap-3 px-2 py-2.5 hover:bg-gs-surface-2 rounded-xl cursor-pointer text-start"
+                >
+                  <div className="w-10 h-10 rounded-full bg-gs-surface-2 flex items-center justify-center shrink-0">
+                    <Icon size={17} className="text-gs-text-muted" />
+                  </div>
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-sans text-[14px] text-gs-text truncate">{c.name}</span>
+                    <span className="block font-sans text-[12px] text-gs-text-muted">{t('broadcast.recipientsCount', { count: c.recipient_count })}</span>
+                  </span>
+                  <span className={`w-5 h-5 rounded-full border-2 shrink-0 ${isSelected ? 'border-gs-primary bg-gs-primary' : 'border-gs-border'}`} />
+                </button>
+              )
+            })}
+          </>
+        )}
 
-          <textarea
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            rows={5}
-            placeholder={t('broadcast.messagePlaceholder')}
-            className="w-full bg-gs-surface-2 border border-gs-border rounded-xl px-3.5 py-3 text-[14px] font-sans outline-none focus:border-gs-primary resize-none"
-          />
+        {saved.length > 0 && (
+          <>
+            <p className="px-2 pt-4 pb-1 text-[12px] font-sans font-semibold text-gs-text-muted uppercase tracking-wide">{t('broadcast.existingAudiences')}</p>
+            {saved.map((a) => {
+              const Icon = kindIcon(a.kind)
+              const isSelected = selection?.source === 'saved' && selection.audienceId === a.id
+              return (
+                <button
+                  key={a.id}
+                  onClick={() => setSelection({ source: 'saved', audienceId: a.id })}
+                  className="w-full flex items-center gap-3 px-2 py-2.5 hover:bg-gs-surface-2 rounded-xl cursor-pointer text-start"
+                >
+                  <div className="w-10 h-10 rounded-full bg-gs-surface-2 flex items-center justify-center shrink-0">
+                    <Icon size={17} className="text-gs-text-muted" />
+                  </div>
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-sans text-[14px] text-gs-text truncate">{a.name}</span>
+                    <span className="block font-sans text-[12px] text-gs-text-muted">{t('broadcast.recipientsCount', { count: a.recipient_count })}</span>
+                  </span>
+                  <span className={`w-5 h-5 rounded-full border-2 shrink-0 ${isSelected ? 'border-gs-primary bg-gs-primary' : 'border-gs-border'}`} />
+                </button>
+              )
+            })}
+          </>
+        )}
+      </div>
 
-          <button
-            onClick={send}
-            disabled={!body.trim() || selected.length === 0}
-            className="w-full bg-gs-primary text-white rounded-xl py-3 font-sans font-semibold cursor-pointer disabled:opacity-50"
-          >
-            {t('broadcast.sendButton', { count: selected.length })}
-          </button>
-        </div>
-      )}
+      <button
+        onClick={next}
+        disabled={!selection || submitting}
+        className="w-full bg-gs-primary text-white rounded-xl py-3 font-sans font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+      >
+        {t('broadcast.next')}
+      </button>
     </div>
   )
 }
