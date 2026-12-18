@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Crown, UserPlus, UserMinus, LogOut, Trash2, Pencil, Check, X, Camera, ShieldCheck } from 'lucide-react'
+import { Crown, UserPlus, UserMinus, LogOut, Trash2, Pencil, Check, X, Camera, ShieldCheck, Link2 } from 'lucide-react'
 import { BackIcon } from '@/components/BackIcon'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
@@ -10,7 +10,6 @@ import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
 import { Avatar } from '@/components/Avatar'
 import { friendlyError } from '@/lib/errors'
-import AddGroupMemberModal from '@/components/AddGroupMemberModal'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 interface Member { portal_user_id: string | null; admin_user_id: string | null; name: string; is_admin: boolean; avatar_url: string | null }
@@ -30,7 +29,7 @@ export default function GroupInfoPage() {
   const [adminOnlyPosting, setAdminOnlyPosting] = useState(false)
   const [members, setMembers] = useState<Member[]>([])
   const [loading, setLoading] = useState(true)
-  const [showAdd, setShowAdd] = useState(false)
+  const [sharingInvite, setSharingInvite] = useState(false)
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
   const [editingDescription, setEditingDescription] = useState(false)
@@ -131,6 +130,27 @@ export default function GroupInfoPage() {
       toast.error(friendlyError(e))
     } finally {
       setTogglingPosting(false)
+    }
+  }
+
+  const shareInvite = async (fresh = false) => {
+    if (sharingInvite) return
+    if (fresh && !confirm(t('groupInfo.resetInviteLinkConfirm'))) return
+    setSharingInvite(true)
+    try {
+      const { data, error } = await supabase.rpc(fresh ? 'regenerate_group_invite_code' : 'get_or_create_group_invite_code', { p_group_id: groupId })
+      if (error) throw error
+      const url = `https://gupshup.dhabpari.com/join/${data as string}`
+      if (navigator.share) {
+        await navigator.share({ title: name, text: t('groupInfo.shareInviteText', { name }), url })
+      } else {
+        await navigator.clipboard.writeText(url)
+        toast.success(t('groupInfo.inviteLinkCopied'))
+      }
+    } catch (e) {
+      if ((e as { name?: string })?.name !== 'AbortError') toast.error(friendlyError(e))
+    } finally {
+      setSharingInvite(false)
     }
   }
 
@@ -284,12 +304,32 @@ export default function GroupInfoPage() {
         </button>
       )}
 
+      {iAmAdmin && (
+        <div className="bg-gs-surface border border-gs-border rounded-2xl mb-4 overflow-hidden">
+          <button
+            onClick={() => shareInvite(false)}
+            disabled={sharingInvite}
+            className="w-full flex items-center gap-2.5 p-4 cursor-pointer disabled:opacity-60 text-start"
+          >
+            <Link2 size={16} className="text-gs-text-muted shrink-0" />
+            <span className="text-[13.5px] font-sans font-semibold text-gs-text">{t('groupInfo.shareInviteLink')}</span>
+          </button>
+          <button
+            onClick={() => shareInvite(true)}
+            disabled={sharingInvite}
+            className="w-full text-start px-4 pb-3.5 -mt-1 text-[12px] font-sans text-gs-text-muted hover:text-gs-text cursor-pointer disabled:opacity-60"
+          >
+            {t('groupInfo.resetInviteLink')}
+          </button>
+        </div>
+      )}
+
       <div className="flex items-center justify-between mb-2 px-1">
         <p className="text-[13px] font-sans font-semibold text-gs-text-muted">{t('groupInfo.membersCount', { count: members.length })}</p>
         {iAmAdmin && (
-          <button onClick={() => setShowAdd(true)} className="flex items-center gap-1 text-[13px] font-sans font-semibold text-gs-primary cursor-pointer">
+          <Link href={`/chats/groups/${groupId}/add-member`} className="flex items-center gap-1 text-[13px] font-sans font-semibold text-gs-primary cursor-pointer">
             <UserPlus size={15} /> {t('groupInfo.add')}
-          </button>
+          </Link>
         )}
       </div>
 
@@ -327,15 +367,6 @@ export default function GroupInfoPage() {
           </button>
         )}
       </div>
-
-      {showAdd && (
-        <AddGroupMemberModal
-          groupId={groupId}
-          existingKeys={new Set(members.map((m) => `${m.portal_user_id !== null}-${m.portal_user_id ?? m.admin_user_id}`))}
-          onClose={() => setShowAdd(false)}
-          onAdded={() => { setShowAdd(false); load() }}
-        />
-      )}
     </div>
   )
 }

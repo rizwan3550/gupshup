@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronRight, LogOut, Share2, Info, Bell, Lock, HardDrive, Languages } from 'lucide-react'
+import { ChevronRight, LogOut, Share2, Info, Bell, Lock, HardDrive, Languages, Accessibility, HelpCircle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
@@ -67,6 +67,11 @@ export default function SettingsPage() {
             <span className="flex-1 text-[14px] font-sans text-gs-text">{t('settings.storageAndData')}</span>
             <ChevronRight size={18} className="text-gs-text-muted shrink-0" />
           </Link>
+          <Link href="/settings/accessibility" className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gs-surface-2 cursor-pointer text-start">
+            <Accessibility size={19} className="text-gs-text-muted" />
+            <span className="flex-1 text-[14px] font-sans text-gs-text">{t('settings.accessibility')}</span>
+            <ChevronRight size={18} className="text-gs-text-muted shrink-0" />
+          </Link>
           <div>
             <button onClick={() => setShowLangPicker((v) => !v)} className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gs-surface-2 cursor-pointer text-start">
               <Languages size={19} className="text-gs-text-muted" />
@@ -98,6 +103,11 @@ export default function SettingsPage() {
             <Share2 size={19} className="text-gs-text-muted" />
             <span className="text-[14px] font-sans text-gs-text">{t('settings.inviteFriend')}</span>
           </button>
+          <Link href="/settings/help" className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gs-surface-2 cursor-pointer text-start">
+            <HelpCircle size={19} className="text-gs-text-muted" />
+            <span className="flex-1 text-[14px] font-sans text-gs-text">{t('settings.helpAndFeedback')}</span>
+            <ChevronRight size={18} className="text-gs-text-muted shrink-0" />
+          </Link>
           <button className="w-full flex items-center justify-between gap-3 px-5 py-3.5 cursor-default text-start">
             <span className="flex items-center gap-3">
               <Info size={19} className="text-gs-text-muted" />

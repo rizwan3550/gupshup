@@ -20,6 +20,25 @@
   color-scheme: dark;
 }
 
+/* Accessibility settings (src/lib/a11y/AccessibilityContext.tsx) toggle
+   these via a data attribute on <html>. Overriding the @theme custom
+   properties here -- rather than swapping classes everywhere -- works
+   because Tailwind v4 compiles gs-* utilities to `var(--color-gs-*)`,
+   so every already-styled element picks up the new value for free. */
+html[data-contrast="high"] {
+  --color-gs-text-muted: #c3ccd1;
+  --color-gs-border: #55666f;
+}
+
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
 body {
   background: var(--color-gs-bg);
   color: var(--color-gs-text);
