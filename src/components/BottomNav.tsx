@@ -1,12 +1,13 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { MessageCircle, UsersRound, Settings } from 'lucide-react'
+import { MessageCircle, UsersRound, Settings, Circle } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import type { TranslationKey } from '@/lib/i18n/translations'
 
 const TABS: { href: string; labelKey: TranslationKey; icon: typeof MessageCircle }[] = [
   { href: '/', labelKey: 'nav.chats', icon: MessageCircle },
+  { href: '/status', labelKey: 'nav.status', icon: Circle },
   { href: '/community', labelKey: 'nav.community', icon: UsersRound },
   { href: '/settings', labelKey: 'nav.settings', icon: Settings },
 ]
