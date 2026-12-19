@@ -347,6 +347,15 @@ export const translations = {
     'business.save': 'Save',
     'business.saved': 'Saved',
 
+    'card.menuItem': 'My order',
+    'card.attachOrderTitle': 'Share an order',
+    'card.noOrdersHint': "You don't have any orders yet.",
+    'card.viewInPortal': 'View in portal',
+    'card.statusPending': 'Pending',
+    'card.statusConfirmed': 'Confirmed',
+    'card.statusDelivered': 'Delivered',
+    'card.statusCancelled': 'Cancelled',
+
     'language.english': 'English',
     'language.urdu': 'اردو',
   },
@@ -688,6 +697,15 @@ export const translations = {
     'business.awayMessagePlaceholder': 'جب آپ جواب دینے کے لیے دستیاب نہ ہوں تو خودکار بھیجا جائے گا',
     'business.save': 'محفوظ کریں',
     'business.saved': 'محفوظ ہو گیا',
+
+    'card.menuItem': 'میرا آرڈر',
+    'card.attachOrderTitle': 'آرڈر شیئر کریں',
+    'card.noOrdersHint': 'آپ کا ابھی تک کوئی آرڈر نہیں ہے۔',
+    'card.viewInPortal': 'پورٹل میں دیکھیں',
+    'card.statusPending': 'زیر التواء',
+    'card.statusConfirmed': 'تصدیق شدہ',
+    'card.statusDelivered': 'پہنچا دیا گیا',
+    'card.statusCancelled': 'منسوخ',
 
     'language.english': 'English',
     'language.urdu': 'اردو',
