@@ -2,7 +2,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin, PlusCircle, Megaphone } from 'lucide-react'
+import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin, PlusCircle, Megaphone, BarChart2 } from 'lucide-react'
+import { PollBubble } from '@/components/PollBubble'
+import { CreatePollModal } from '@/components/CreatePollModal'
 import { toast } from 'sonner'
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch'
 import { friendlyError } from '@/lib/errors'
@@ -29,7 +31,7 @@ interface Message {
   sender_avatar_url: string | null
   is_deleted: boolean
   reactions: Reaction[] | null
-  kind: 'text' | 'image' | 'voice' | 'call' | 'file' | 'location'
+  kind: 'text' | 'image' | 'voice' | 'call' | 'file' | 'location' | 'poll'
   attachment_path: string | null
   attachment_duration_seconds: number | null
   attachment_file_name: string | null
@@ -577,6 +579,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const documentInputRef = useRef<HTMLInputElement>(null)
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
+  const [showCreatePoll, setShowCreatePoll] = useState(false)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const recordedChunksRef = useRef<Blob[]>([])
   const recordStartRef = useRef<number>(0)
@@ -1476,7 +1479,11 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                         <span className={`text-[10px] select-none ml-2 ${mine ? 'text-white/60' : 'text-gs-text-muted'}`} dir="ltr">{timeLabel(m.created_at)}</span>
                       </a>
                     )
-                  })() : (
+                  })() : m.kind === 'poll' && !m.is_deleted ? (
+                    <div className={`rounded-2xl font-sans px-3.5 py-2.5 shadow-sm ${mine ? 'bg-gs-bubble-sent text-white rounded-tr-md' : 'bg-gs-surface-2 text-gs-text rounded-tl-md'}`}>
+                      <PollBubble messageId={m.id} question={m.body} isMine={mine} />
+                    </div>
+                  ) : (
                     <div className={
                       !m.is_deleted && m.kind === 'text' && isEmojiOnlyShort(m.body)
                         ? 'font-sans text-[42px] leading-tight whitespace-pre-wrap break-words'
@@ -1626,6 +1633,9 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                     <button onClick={() => { setAttachMenuOpen(false); shareLocation() }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
                       <MapPin size={15} className="text-gs-text-muted" /> {t('chat.location')}
                     </button>
+                    <button onClick={() => { setAttachMenuOpen(false); setShowCreatePoll(true) }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                      <BarChart2 size={15} className="text-gs-text-muted" /> {t('poll.menuItem')}
+                    </button>
                   </div>
                 )}
               </div>
@@ -1657,6 +1667,10 @@ const ChatThread = forwardRef<ChatThreadHandle, {
             )}
           </div>
         </>
+      )}
+
+      {showCreatePoll && (
+        <CreatePollModal groupId={groupId} onClose={() => setShowCreatePoll(false)} onCreated={() => {}} />
       )}
 
       {showMuted && (

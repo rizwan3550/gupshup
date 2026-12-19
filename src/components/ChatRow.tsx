@@ -1,7 +1,7 @@
 'use client'
 import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { Archive, ArchiveRestore, Bell, BellOff, Pin, PinOff, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellOff, Pin, PinOff, Trash2, FolderPlus } from 'lucide-react'
 import { Avatar } from '@/components/Avatar'
 import { BackIcon } from '@/components/BackIcon'
 import { createClient } from '@/lib/supabase/client'
@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { friendlyError } from '@/lib/errors'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import type { TranslationKey } from '@/lib/i18n/translations'
+import { AddToFolderModal } from '@/components/AddToFolderModal'
 
 export interface ChatRowData {
   group_id: string
@@ -79,6 +80,7 @@ export function ChatRow({ chat, onChanged }: { chat: ChatRowData; onChanged?: ()
   const supabase = createClient()
   const { t } = useLanguage()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [showFolderPicker, setShowFolderPicker] = useState(false)
   const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const firedRef = useRef(false)
 
@@ -150,6 +152,7 @@ export function ChatRow({ chat, onChanged }: { chat: ChatRowData; onChanged?: ()
               <button onClick={() => setMenuOpen(false)} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><BackIcon /></button>
               <span className="flex-1 font-sans font-bold text-gs-text">1</span>
               <button onClick={togglePin} title={chat.pinned ? t('chat.unpin') : t('chat.pin')} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5">{chat.pinned ? <PinOff size={18} /> : <Pin size={18} />}</button>
+              <button onClick={() => { setMenuOpen(false); setShowFolderPicker(true) }} title={t('folders.addToFolderTitle')} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5"><FolderPlus size={18} /></button>
               <button onClick={toggleMute} title={chat.muted ? t('chat.unmute') : t('chat.mute')} className="text-gs-text hover:text-amber-500 cursor-pointer p-1.5">{chat.muted ? <Bell size={18} /> : <BellOff size={18} />}</button>
               <button onClick={toggleArchive} title={chat.archived ? t('chat.unarchive') : t('chat.archive')} className="text-gs-text hover:text-gs-primary cursor-pointer p-1.5">{chat.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />}</button>
               <button onClick={deleteChat} title={t('chat.delete')} className="text-gs-text hover:text-red-500 cursor-pointer p-1.5"><Trash2 size={18} /></button>
@@ -157,6 +160,7 @@ export function ChatRow({ chat, onChanged }: { chat: ChatRowData; onChanged?: ()
           </div>
         </>
       )}
+      {showFolderPicker && <AddToFolderModal groupId={chat.group_id} onClose={() => { setShowFolderPicker(false); onChanged?.() }} />}
     </div>
   )
 }
