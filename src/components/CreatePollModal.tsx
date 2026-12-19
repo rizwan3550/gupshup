@@ -6,12 +6,13 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { friendlyError } from '@/lib/errors'
 import { toast } from 'sonner'
 
-export function CreatePollModal({ groupId, onClose, onCreated }: { groupId: string; onClose: () => void; onCreated: () => void }) {
+export function CreatePollModal({ groupId, committeeVote = false, onClose, onCreated }: { groupId: string; committeeVote?: boolean; onClose: () => void; onCreated: () => void }) {
   const supabase = createClient()
   const { t } = useLanguage()
   const [question, setQuestion] = useState('')
   const [options, setOptions] = useState(['', ''])
   const [allowMultiple, setAllowMultiple] = useState(false)
+  const [closesAt, setClosesAt] = useState('')
   const [busy, setBusy] = useState(false)
 
   const setOption = (i: number, v: string) => setOptions((opts) => opts.map((o, idx) => (idx === i ? v : o)))
@@ -23,9 +24,14 @@ export function CreatePollModal({ groupId, onClose, onCreated }: { groupId: stri
     if (!question.trim() || cleanOptions.length < 2) return
     setBusy(true)
     try {
-      const { error } = await supabase.rpc('create_poll', {
-        p_group_id: groupId, p_question: question.trim(), p_options: cleanOptions, p_allow_multiple: allowMultiple,
-      })
+      const { error } = committeeVote
+        ? await supabase.rpc('create_committee_vote', {
+            p_question: question.trim(), p_options: cleanOptions, p_allow_multiple: allowMultiple,
+            p_closes_at: closesAt ? new Date(closesAt).toISOString() : null,
+          })
+        : await supabase.rpc('create_poll', {
+            p_group_id: groupId, p_question: question.trim(), p_options: cleanOptions, p_allow_multiple: allowMultiple,
+          })
       if (error) throw error
       onCreated()
       onClose()
@@ -40,7 +46,7 @@ export function CreatePollModal({ groupId, onClose, onCreated }: { groupId: stri
     <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-gs-surface rounded-lg p-5 w-full max-w-sm shadow-xl max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="font-sans text-[14px] font-bold text-gs-text">{t('poll.createTitle')}</h3>
+          <h3 className="font-sans text-[14px] font-bold text-gs-text">{committeeVote ? t('poll.committeeVoteTitle') : t('poll.createTitle')}</h3>
           <button onClick={onClose} className="cursor-pointer text-gs-text-muted hover:text-gs-text"><X size={18} /></button>
         </div>
         <input
@@ -75,6 +81,17 @@ export function CreatePollModal({ groupId, onClose, onCreated }: { groupId: stri
           <input type="checkbox" checked={allowMultiple} onChange={(e) => setAllowMultiple(e.target.checked)} className="accent-gs-primary" />
           {t('poll.allowMultiple')}
         </label>
+        {committeeVote && (
+          <label className="block font-sans text-[13px] text-gs-text mb-4">
+            <span className="block mb-1.5">{t('poll.closesAtLabel')}</span>
+            <input
+              type="datetime-local"
+              value={closesAt}
+              onChange={(e) => setClosesAt(e.target.value)}
+              className="w-full bg-gs-surface-2 text-gs-text rounded-lg px-3 py-2 text-[13.5px] outline-none border-2 border-transparent focus:border-gs-primary"
+            />
+          </label>
+        )}
         <button
           onClick={create}
           disabled={busy || !question.trim() || options.filter((o) => o.trim()).length < 2}

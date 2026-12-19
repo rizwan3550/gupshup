@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronRight, LogOut, Share2, Info, Bell, Lock, HardDrive, Languages, Accessibility, HelpCircle, Store } from 'lucide-react'
+import { ChevronRight, LogOut, Share2, Info, Bell, Lock, HardDrive, Languages, Accessibility, HelpCircle, Store, ClipboardList } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useMyIdentity } from '@/hooks/useMyIdentity'
 import { LoadingDots } from '@/components/LoadingDots'
@@ -16,7 +16,7 @@ export default function SettingsPage() {
   const supabase = createClient()
   const router = useRouter()
   const { t, lang, setLang } = useLanguage()
-  const { loading, loggedIn, myName, myAvatarUrl } = useMyIdentity()
+  const { loading, loggedIn, myName, myAvatarUrl, committeeAdminId } = useMyIdentity()
   const [loggingOut, setLoggingOut] = useState(false)
   const [showLangPicker, setShowLangPicker] = useState(false)
 
@@ -67,6 +67,13 @@ export default function SettingsPage() {
             <span className="flex-1 text-[14px] font-sans text-gs-text">{t('settings.business')}</span>
             <ChevronRight size={18} className="text-gs-text-muted shrink-0" />
           </Link>
+          {committeeAdminId && (
+            <Link href="/settings/committee" className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gs-surface-2 cursor-pointer text-start">
+              <ClipboardList size={19} className="text-gs-text-muted" />
+              <span className="flex-1 text-[14px] font-sans text-gs-text">{t('settings.committee')}</span>
+              <ChevronRight size={18} className="text-gs-text-muted shrink-0" />
+            </Link>
+          )}
           <Link href="/settings/storage" className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gs-surface-2 cursor-pointer text-start">
             <HardDrive size={19} className="text-gs-text-muted" />
             <span className="flex-1 text-[14px] font-sans text-gs-text">{t('settings.storageAndData')}</span>

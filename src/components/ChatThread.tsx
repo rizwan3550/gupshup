@@ -2,7 +2,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
-import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin, PlusCircle, Megaphone, BarChart2, ShoppingCart } from 'lucide-react'
+import { Send, Trash2, ShieldOff, Users, X, Image as ImageIcon, Images, Mic, Square, CornerUpLeft, Check, CheckCheck, Copy, Forward, Clock, Bell, BellOff, Pencil, Search as SearchIcon, ChevronUp, ChevronDown, MoreVertical, Phone, Video, Download, Paperclip, FileText, MapPin, PlusCircle, Megaphone, BarChart2, ShoppingCart, Vote } from 'lucide-react'
 import { PollBubble } from '@/components/PollBubble'
 import { CreatePollModal } from '@/components/CreatePollModal'
 import { MessageCard } from '@/components/MessageCard'
@@ -582,6 +582,7 @@ const ChatThread = forwardRef<ChatThreadHandle, {
   const documentInputRef = useRef<HTMLInputElement>(null)
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
   const [showCreatePoll, setShowCreatePoll] = useState(false)
+  const [showCreateCommitteeVote, setShowCreateCommitteeVote] = useState(false)
   const [showAttachOrder, setShowAttachOrder] = useState(false)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const recordedChunksRef = useRef<Blob[]>([])
@@ -1646,6 +1647,11 @@ const ChatThread = forwardRef<ChatThreadHandle, {
                     <button onClick={() => { setAttachMenuOpen(false); setShowAttachOrder(true) }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
                       <ShoppingCart size={15} className="text-gs-text-muted" /> {t('card.menuItem')}
                     </button>
+                    {groupKind === 'committee' && (
+                      <button onClick={() => { setAttachMenuOpen(false); setShowCreateCommitteeVote(true) }} className="w-full flex items-center gap-2.5 text-start px-3 py-2 text-[13px] font-sans text-gs-text hover:bg-gs-surface-2 cursor-pointer">
+                        <Vote size={15} className="text-gs-text-muted" /> {t('poll.committeeVoteMenuItem')}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1681,6 +1687,10 @@ const ChatThread = forwardRef<ChatThreadHandle, {
 
       {showCreatePoll && (
         <CreatePollModal groupId={groupId} onClose={() => setShowCreatePoll(false)} onCreated={() => {}} />
+      )}
+
+      {showCreateCommitteeVote && (
+        <CreatePollModal groupId={groupId} committeeVote onClose={() => setShowCreateCommitteeVote(false)} onCreated={() => {}} />
       )}
 
       {showAttachOrder && (

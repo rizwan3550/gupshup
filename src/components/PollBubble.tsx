@@ -17,12 +17,17 @@ export function PollBubble({ messageId, question, isMine }: { messageId: string;
   const [results, setResults] = useState<PollOptionResult[] | null>(null)
   const [allowMultiple, setAllowMultiple] = useState(false)
   const [closed, setClosed] = useState(false)
+  const [isCommitteeVote, setIsCommitteeVote] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const load = () => {
     supabase.rpc('get_poll_results', { p_message_id: messageId }).then(({ data }) => setResults((data ?? []) as PollOptionResult[]))
-    supabase.from('chat_polls').select('allow_multiple, closed_at').eq('message_id', messageId).single().then(({ data }) => {
-      if (data) { setAllowMultiple(data.allow_multiple); setClosed(!!data.closed_at) }
+    supabase.from('chat_polls').select('allow_multiple, closed_at, is_committee_vote, closes_at').eq('message_id', messageId).single().then(({ data }) => {
+      if (data) {
+        setAllowMultiple(data.allow_multiple)
+        setIsCommitteeVote(data.is_committee_vote)
+        setClosed(!!data.closed_at || (!!data.closes_at && new Date(data.closes_at) <= new Date()))
+      }
     })
   }
 
@@ -66,7 +71,8 @@ export function PollBubble({ messageId, question, isMine }: { messageId: string;
 
   return (
     <div className="min-w-[220px]">
-      <p className="font-sans text-[14.5px] font-semibold mb-2">📊 {question}</p>
+      <p className="font-sans text-[14.5px] font-semibold mb-2">{isCommitteeVote ? '🗳️' : '📊'} {question}</p>
+      {isCommitteeVote && <p className="font-sans text-[11px] text-gs-text-muted -mt-1.5 mb-2">{t('poll.committeeVoteBadge')}</p>}
       <div className="space-y-1.5">
         {(results ?? []).map((r) => {
           const pct = totalVotes > 0 ? Math.round((Number(r.vote_count) / totalVotes) * 100) : 0
